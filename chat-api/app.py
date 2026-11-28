@@ -6,6 +6,7 @@ sys.path.insert(0, "chat-api")
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from openai import APITimeoutError, AuthenticationError, NotFoundError, RateLimitError
 from pydantic import BaseModel, Field
 
 import outils_scenario as scen
@@ -33,6 +34,18 @@ class ChatRequest(BaseModel):
     historique: list[Message] = []
 
 
+def _message_llm(e):
+    if isinstance(e, RateLimitError):
+        return "Quota du modèle atteint (429). Change OPENAI_MODEL dans .env ou réessaie plus tard."
+    if isinstance(e, APITimeoutError):
+        return "Le modèle n'a pas répondu à temps. Réessaie."
+    if isinstance(e, AuthenticationError):
+        return "Clé API refusée (401). Vérifie OPENAI_API_KEY dans .env."
+    if isinstance(e, NotFoundError):
+        return "Modèle introuvable (404). Vérifie OPENAI_MODEL dans .env."
+    return "Le modèle de langage n'est pas disponible. Réessaie plus tard."
+
+
 @app.get("/health")
 def health():
     return {"statut": "ok"}
@@ -53,6 +66,6 @@ def chat(req: ChatRequest):
     try:
         return repondre(req.question, historique)
     except Exception as e:
-        print("ERREUR /chat :", type(e).__name__, e)   # détail dans le terminal seulement
-        raise HTTPException(status_code=503,
-                            detail="Le modèle de langage n'est pas disponible. Réessaie plus tard.")
+        corps = getattr(getattr(e, "response", None), "text", None)
+        print("ERREUR /chat :", type(e).__name__, (corps or str(e))[:600])
+        raise HTTPException(status_code=503, detail=_message_llm(e))

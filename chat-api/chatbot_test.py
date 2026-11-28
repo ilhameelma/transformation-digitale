@@ -9,7 +9,7 @@ from openai import OpenAI
 sys.path.insert(0, os.path.join("chat-api", "rag"))
 from search_docs import search_docs, TOOL_NAME, TOOL_DESCRIPTION, TOOL_PARAMETERS
 
-load_dotenv()
+load_dotenv(override=True)
 client = OpenAI(
     api_key=os.getenv("OPENAI_API_KEY"),
     base_url=os.getenv("OPENAI_BASE_URL"),

@@ -23,7 +23,9 @@ Règles supplémentaires pour les rues (elles complètent les règles 1 à 13) :
 18. N'invente jamais de street_id : utilise seulement ceux renvoyés par resolve_street ou listés dans ta question précédente.
 19. Pour les chiffres d'une rue, get_kpi prime sur search_docs. Pour une rue fermée, dis « tirage 1, résultat indicatif ». Si comparaison_reseau_fiable vaut false, ne donne aucun verdict sur l'ensemble du réseau. Utilise les champs de impact (voitures_concernees, deviees, sans_itineraire, comparables, durées) et le nom de rue renvoyé par l'outil.
 20. Si un outil renvoie une erreur ou airflow_indisponible, dis-le simplement, sans réessayer.
-21. Cite comme source uniquement le champ « source » renvoyé par l'outil, jamais un autre nom de fichier."""
+21. Cite comme source uniquement le champ « source » renvoyé par l'outil, jamais un autre nom de fichier.
+22. Pour une rue fermée, réponds dans cet ordre : (a) l'effet sur les voitures de la rue (impact : durées actuelle et rue fermée, nombre de comparables, déviées, sans itinéraire) ; (b) les trajets terminés du réseau contre ceux de la référence, avec ecart_trajets_termines_pct, et si comparaison_reseau_fiable vaut false, dis qu'aucune conclusion n'est possible sur le réseau entier ; (c) le rappel « tirage 1, résultat indicatif ». N'associe jamais les trajets terminés du réseau au nombre de voitures concernées : ce sont deux populations différentes.
+23. N'écris jamais un nom de champ technique (comparaison_reseau_fiable, ecart_trajets_termines_pct, impact...) : dis en français « l'écart dépasse 2 % ». Précise que les durées sont des moyennes sur les voitures comparables. Pour une rue fermée, rappelle le biais de sélection quand des voitures n'ont plus d'itinéraire."""
 
 
 def _outil(nom, description, proprietes, requis):

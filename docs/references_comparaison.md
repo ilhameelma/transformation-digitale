@@ -51,3 +51,7 @@ Formulation à retenir : « une partie très faible de l'écart observé peut ve
 3. Voie réservée : comparée à `actuel_bus` (1500 s, 22 bus, dont 4 sur l'axe), non comparable aux autres.
 4. Axe 4330541 : 8 tronçons, 359,8 m ; le réseau fermé diffère légèrement du réseau de base (effet inférieur à 2 s).
 5. `kpi_actuel.json` est exclu ; les gains bus du tirage 1 reposent sur un seul bus.
+
+## Référence du scénario pic de trafic (+30 %)
+
+La référence du scénario pic de trafic (+30 %) est la situation actuelle simulée avec la même demande de base (fichier kpi_actuel_500.json). Cette référence n'a pas encore été simulée : le fichier n'existe pas. Aucune comparaison du pic avec la situation actuelle n'est donc possible pour le moment. Données simulées (SUMO).

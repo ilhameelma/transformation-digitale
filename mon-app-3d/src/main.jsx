@@ -5,6 +5,7 @@ import App from './App.jsx'
 import VueCesium from './VueCesium.jsx'
 import AppVoieReservee from './AppVoieReservee.jsx'
 import AppRueFermee from './AppRueFermee.jsx'
+import AppChat from './AppChat.jsx'
 import './index.css'
 
 const router = createBrowserRouter([
@@ -12,6 +13,7 @@ const router = createBrowserRouter([
   { path: "/cesium", element: <VueCesium /> },
   { path: "/voie-reservee", element: <AppVoieReservee /> },
   { path: "/rue-fermee", element: <AppRueFermee /> },
+  { path: "/chat", element: <AppChat /> },
 ]);
 
 ReactDOM.createRoot(document.getElementById('root')).render(

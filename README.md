@@ -238,6 +238,79 @@ Sans Docker : activer le .venv, puis lancer les mêmes scripts avec `python`
 depuis la racine du projet. Le modèle d'embeddings (intfloat/multilingual-e5-small)
 est téléchargé au premier lancement (environ 470 Mo) puis conservé en cache.
 Données simulées (SUMO).
+## Chatbot, Airflow et vue 3D
+
+Le chatbot répond en langage naturel (« et si l'avenue Moulay Youssef est fermée ? »). La vue 3D affiche alors la situation actuelle et la situation avec la rue fermée, côte à côte. Si la rue n'a jamais été simulée, Airflow lance la simulation SUMO et la page se met à jour toute seule.
+
+> Les données de trafic sont **simulées** (SUMO), pas observées. Chaque réponse du chatbot le rappelle.
+
+### Prérequis
+
+- Docker Desktop démarré (le moteur doit afficher « Engine running »).
+- Une clé gratuite Google AI Studio (Gemini).
+- Un fichier `.env` à la racine, copié depuis `.env.example` (jamais versionné) :
+
+| Variable | Rôle |
+|---|---|
+| `OPENAI_API_KEY` | clé Gemini (le nom vient de la bibliothèque `openai`, utilisée avec l'API compatible de Gemini) |
+| `OPENAI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai/` |
+| `OPENAI_MODEL` | nom du modèle Gemini, **sur une seule ligne** |
+| `AIRFLOW_ADMIN_USER`, `AIRFLOW_ADMIN_PASSWORD` | compte Airflow, lu par `chat-api` pour lancer les calculs |
+| `AIRFLOW_SECRET_KEY` | à générer : `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `AIRFLOW_UID` | `50000` (Windows : ne rien changer) |
+
+### Lancer
+
+```bash
+docker compose --profile chat --profile airflow up --build chat-api airflow
+docker compose up --build react-viz
+```
+
+| Service | Adresse |
+|---|---|
+| Vue 3D et chat | http://localhost:5173/chat |
+| API du chatbot | http://localhost:8000/docs (accessible depuis ce PC seulement) |
+| Airflow | http://localhost:8080 (accessible depuis ce PC seulement) |
+
+Ouvrir la vue avec `localhost` et non `127.0.0.1` (réglage CORS de l'API).
+
+Le premier build est long (torch, SUMO). Le modèle d'embeddings (environ 470 Mo) se télécharge au premier usage, puis reste dans le volume `hf-cache`.
+
+### Utiliser
+
+1. Ouvrir `http://localhost:5173/chat`.
+2. Poser une question sur une rue, ou sur les hypothèses et les limites du projet.
+3. Si le nom de la rue est ambigu, le chatbot liste les candidats et demande lequel.
+4. Si le scénario existe, la comparaison s'affiche. Sinon le calcul est lancé : le statut est affiché dans le chat, puis la comparaison apparaît (voir la durée mesurée dans `rapport/`).
+
+Pour ouvrir directement une rue déjà calculée, sans utiliser le chatbot (et sans quota Gemini) : `http://localhost:5173/chat?rue=avenue-moulay-youssef`.
+
+### Reconstruire l'index du RAG
+
+À refaire après toute modification de `docs/` ou des fichiers `data/kpi_*.json`. L'index (`data/chroma/`) n'est pas versionné.
+
+```bash
+docker compose --profile chat run --rm chat-api sh -c "python chat-api/rag/generer_phrases_kpi.py && python chat-api/rag/construire_index_rag.py"
+```
+
+Ne placer dans `docs/` que les sources du chatbot : tous les `.md` de ce dossier sont indexés.
+
+### Tester sans consommer de quota Gemini
+
+Depuis la racine, avec l'environnement virtuel activé :
+
+```bash
+python chat-api/test_outils.py        # état et KPI d'une rue
+python chat-api/test_dispatcher.py    # les 5 outils du chatbot
+python chat-api/rag/tester_recherche_rag.py
+```
+
+### Limites connues
+
+- **Quota Gemini gratuit : 20 requêtes par jour et par modèle.** Une question sur une rue en coûte environ 3. Quand le quota est épuisé, le chat affiche « Quota du modèle atteint (429) » : changer `OPENAI_MODEL` dans `.env`, puis `docker compose --profile chat --profile airflow up -d --force-recreate chat-api`.
+- En local (hors Docker), une variable `OPENAI_MODEL` définie dans le terminal PowerShell passe devant le `.env` : `Remove-Item Env:OPENAI_MODEL`.
+- Scénarios « rue fermée » : un seul tirage (graine 1), résultat indicatif. Au-delà de 2 % d'écart de trajets terminés avec la référence, aucune conclusion n'est donnée sur le réseau entier.
+- Le calcul d'une rue nouvelle est une simulation à la demande : le cahier des charges la classe en perspective, le précalcul reste la base du MVP.
 ## 9. Planning
 
 | Semaine | Objectif | Jalon |
