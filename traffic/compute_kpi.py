@@ -79,13 +79,19 @@ def main():
 
     kpi = {"scenario": args.scenario, "donnees": "simulees (SUMO)",
            "seuil_congestion": args.seuil, "min_mesures": args.min_mesures}
+    
     trip = Path(args.tripinfo) if args.tripinfo else pick("tripinfo", args.scenario)
     edge = Path(args.edgedata) if args.edgedata else pick("edgedata", args.scenario)
+    
+    # 1. Calcul des KPI de trajet (Temps, Vitesse, CO2)
     kpi.update(trip_kpi(trip))
+    
+    # 2. Calcul de la congestion (Moyenne et par rue)
     kpi.update(congestion(edge, args.seuil, args.min_mesures))
 
     out = DATA / f"kpi_{args.scenario}.json"
     out.write_text(json.dumps(kpi, ensure_ascii=False, indent=2), encoding="utf-8")
+    
     print(f"{kpi['trajets_termines']} trajets | duree moy. {kpi['temps_trajet_moyen_s']} s | "
           f"vitesse moy. {kpi['vitesse_moyenne_kmh']} km/h | CO2 {kpi['co2_total_g']} g | "
           f"congestion moy. {kpi['congestion_moyenne']} sur {kpi['rues_mesurees']} rues")

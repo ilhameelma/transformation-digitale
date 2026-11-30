@@ -95,11 +95,7 @@ export default function Login() {
                     <Link to="/" className="auth-logo auth-logo-mobile" aria-label="Rabat Jumeau, accueil"><Logo taille={30} /></Link>
 
                     <h1>{estInscription ? 'Créer un compte' : 'Se connecter'}</h1>
-                    <p className="auth-sub">
-                        {estInscription
-                            ? 'Réservé aux décideurs : accédez aux quatre scénarios et à la comparaison.'
-                            : 'Connectez-vous pour accéder à votre espace décideur.'}
-                    </p>
+
 
                     {compteCree && !estInscription && (
                         <div className="auth-ok" role="status">Compte créé. Connectez-vous avec votre adresse e-mail.</div>

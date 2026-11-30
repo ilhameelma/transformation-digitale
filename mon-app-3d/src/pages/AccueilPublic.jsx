@@ -188,7 +188,8 @@ export default function AccueilPublic() {
     );
 
     return (
-        <div style={{ minHeight: '100vh', background: '#0f1115', color: 'white', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
+        // Ajout de flex: 1 pour que la page prenne toute la hauteur avant le footer
+        <div style={{ flex: 1, background: '#0f1115', color: 'white', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
 
             {/* SECTION 1 : COUVERTURE */}
             <section style={{ position: 'relative', height: '85vh', width: '100%', overflow: 'hidden' }}>
@@ -244,7 +245,7 @@ export default function AccueilPublic() {
             </section>
 
             {/* =========================================
-                SECTION 5 : À PROPOS DE LA ZONE (CARTE OSM GRISE)
+                SECTION 5 : À PROPOS DE LA ZONE (CARTE OSM SOMBRE)
             ========================================= */}
             <section style={{ padding: '80px 20px', background: '#161a22' }}>
                 <div style={{ maxWidth: 1200, margin: '0 auto', display: 'flex', flexWrap: 'wrap', gap: 50, alignItems: 'center' }}>
@@ -260,7 +261,6 @@ export default function AccueilPublic() {
                             la congestion et les impacts environnementaux.
                         </p>
 
-                        {/* Nouvelles informations (Contexte & Technique) */}
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
                             <div style={{ background: 'rgba(255,255,255,0.03)', padding: 20, borderRadius: 12, border: '1px solid #333' }}>
                                 <div style={{ fontSize: 28, fontWeight: 'bold', color: '#3cd2ff' }}>2.5 km²</div>
@@ -281,18 +281,18 @@ export default function AccueilPublic() {
                         </div>
                     </div>
 
-                    {/* Colonne de droite : La carte OSM grise */}
+                    {/* Colonne de droite : La carte OSM Sombre */}
                     <div style={{ flex: '1 1 400px' }}>
                         <div style={{
                             borderRadius: 16,
                             overflow: 'hidden',
-                            border: '1px solid #333',
-                            boxShadow: '0 20px 40px rgba(0,0,0,0.4)',
+                            border: '1px solid #3cd2ff55', // Bordure bleue
+                            boxShadow: '0 20px 40px rgba(0,0,0,0.6)',
                             position: 'relative',
                             height: 420
                         }}>
 
-                            {/* L'iframe OSM avec le filtre gris doux */}
+                            {/* L'iframe OSM avec le filtre sombre et bleu */}
                             <iframe
                                 width="100%"
                                 height="100%"
@@ -303,7 +303,8 @@ export default function AccueilPublic() {
                                 src="https://www.openstreetmap.org/export/embed.html?bbox=-6.855%2C34.010%2C-6.825%2C34.030&amp;layer=mapnik&amp;marker=34.0209%2C-6.8416"
                                 style={{
                                     border: 'none',
-                                    filter: 'grayscale(100%) contrast(1.1) brightness(0.9)'
+                                    filter: 'grayscale(100%) invert(92%) contrast(120%) hue-rotate(180deg) brightness(0.8)', // Filtre magique ici
+                                    opacity: 0.9
                                 }}
                             />
 
@@ -319,7 +320,8 @@ export default function AccueilPublic() {
                                 border: '1px solid #3cd2ff',
                                 fontWeight: 'bold',
                                 fontSize: 14,
-                                pointerEvents: 'none'
+                                pointerEvents: 'none',
+                                boxShadow: '0 4px 10px rgba(0,0,0,0.5)'
                             }}>
                                 📍 Quartier Hassan, Rabat
                             </div>

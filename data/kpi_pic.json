@@ -7,7 +7,6 @@
   "temps_trajet_moyen_s": 163.4,
   "vitesse_moyenne_kmh": 33.1,
   "co2_total_g": 234105,
-  "co2_par_vehicule_g": 508.9,
   "congestion_moyenne": 0.277,
   "rues_mesurees": 714,
   "congestion_par_rue": {

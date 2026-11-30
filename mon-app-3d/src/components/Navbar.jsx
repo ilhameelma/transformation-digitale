@@ -64,7 +64,7 @@ export default function Navbar() {
           </>
         ) : (
           <>
-            <span style={{ color: C.muted, fontSize: 13 }}>{user.email}</span>
+
             <button onClick={logout} style={bouton(C.red, '#fff')}>Déconnexion</button>
           </>
         )}
