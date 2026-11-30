@@ -12,8 +12,8 @@
   ],
   "area_km2": 2.25,
   "network_type": "drive",
-  "n_nodes": 419,
-  "n_edges": 744,
+  "n_nodes": 418,
+  "n_edges": 742,
   "n_buildings": 1652,
   "source": "OpenStreetMap contributors (ODbL)"
 }

@@ -1,0 +1,349 @@
+﻿===== src\AppRueFermee.jsx =====
+import React, { useState, useEffect, useMemo } from 'react';
+import { GeoJsonLayer, ScatterplotLayer } from '@deck.gl/layers';
+import { TripsLayer } from '@deck.gl/geo-layers';
+import ComparePage, { Ligne, Section, fetchJson, prepareTrips, COLOR_NEUTRAL, COLOR_GOOD, COLOR_BAD } from './ComparePage.jsx';
+
+const BASE = { id: 'actuel_ref', label: 'Situation actuelle', hex: '#3cd2ff' };
+const SIM = { id: 'rue_fermee', label: 'Rue fermÃ©e', hex: '#ff4b4b' };
+
+const estTransversale = (f) => !!(f.properties && f.properties.type === 'transversale');
+const avenueFeatures = (closure) => closure.features.filter((f) => !estTransversale(f));
+const sg = (x, d = 1) => `${x > 0 ? '+' : x < 0 ? 'âˆ’' : ''}${Math.abs(x).toFixed(d).replace('.', ',')}`;
+
+function effetRues(kA, kF, seuil = 0.1) {
+  const a = kA && kA.congestion_par_rue;
+  const f = kF && kF.congestion_par_rue;
+  if (!a || !f) return null;
+  const diffs = Object.keys(a).filter((e) => e in f).map((e) => ({ rue: e, avant: a[e], apres: f[e], d: f[e] - a[e] }));
+  return {
+    n: diffs.length, seuil,
+    plus: diffs.filter((x) => x.d >= seuil).length,
+    moins: diffs.filter((x) => x.d <= -seuil).length,
+    top: [...diffs].sort((x, y) => y.d - x.d).slice(0, 3).filter((x) => x.d >= seuil),
+  };
+}
+
+export default function AppRueFermee() {
+  const [data, setData] = useState(null);
+
+  useEffect(() => {
+    Promise.all([
+      fetchJson('/data/buildings.geojson', null),
+      fetchJson('/data/trajectories_actuel_ref.json', []),
+      fetchJson('/data/trajectories_rue_fermee.json', []),
+      fetchJson('/data/kpi_actuel_ref.json', null),
+      fetchJson('/data/kpi_rue_fermee.json', null),
+      fetchJson('/data/kpi_axe_rue_fermee.json', null),
+      fetchJson('/data/tirages_rue_fermee.json', null),
+      fetchJson('/data/closure.geojson', null),
+      fetchJson('/data/rue_fermee_troncons.geojson', null),
+    ]).then(([buildings, tA, tF, kA, kF, kpiAxe, tirages, closureOsm, troncons]) =>
+      setData({ buildings, tA: prepareTrips(tA), tF: prepareTrips(tF), kA, kF, kpiAxe, tirages, closure: troncons || closureOsm }));
+  }, []);
+
+  const center = useMemo(() => {
+    if (!data || !data.closure) return null;
+    const pts = avenueFeatures(data.closure).flatMap((f) => f.geometry.coordinates);
+    if (!pts.length) return null;
+    return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+  }, [data]);
+
+  const extremites = useMemo(() => {
+    if (!data || !data.closure) return [];
+    const pts = avenueFeatures(data.closure).flatMap((f) => f.geometry.coordinates);
+    if (pts.length < 2) return [];
+    let best = [pts[0], pts[1]], max = -1;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const d = (pts[i][0] - pts[j][0]) ** 2 + (pts[i][1] - pts[j][1]) ** 2;
+        if (d > max) { max = d; best = [pts[i], pts[j]]; }
+      }
+    }
+    return best;
+  }, [data]);
+
+  const concernees = useMemo(
+    () => new Set(((data && data.kpiAxe && data.kpiAxe.ids_concernees) || []).map(String)),
+    [data]
+  );
+
+  if (!data) {
+    return <div style={{ color: 'white', padding: 50, background: '#0f1115', height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>Chargement des donnÃ©es...</div>;
+  }
+
+  const makeLayers = (isSim, time) => {
+    const trips = isSim ? data.tF : data.tA;
+    const layers = [];
+    if (data.closure) {
+      layers.push(new GeoJsonLayer({
+        id: 'closure', data: data.closure, stroked: true, filled: false,
+        getLineColor: (f) => (isSim ? (estTransversale(f) ? [255, 90, 170, 255] : [255, 40, 40, 255]) : [255, 215, 0, 160]),
+        lineWidthUnits: 'meters',
+        getLineWidth: (f) => (isSim ? (estTransversale(f) ? 5 : 7) : 3),
+        lineWidthMinPixels: isSim ? 5 : 2,
+        parameters: { depthCompare: 'always' },
+        updateTriggers: { getLineColor: [isSim], getLineWidth: [isSim], lineWidthMinPixels: [isSim] },
+      }));
+      if (isSim) {
+        layers.push(new ScatterplotLayer({
+          id: 'closure-ends', data: extremites, getPosition: (d) => d, getFillColor: [255, 40, 40],
+          getLineColor: [255, 255, 255], stroked: true, lineWidthMinPixels: 2,
+          radiusUnits: 'pixels', getRadius: 8, parameters: { depthCompare: 'always' },
+        }));
+      }
+    }
+    layers.push(new TripsLayer({
+      id: 'cars', data: trips, getPath: (d) => d.path, getTimestamps: (d) => d.timestamps,
+      getColor: (d) => (concernees.has(d.id) ? [255, 159, 67] : [60, 210, 255]),
+      widthUnits: 'meters', getWidth: (d) => (concernees.has(d.id) ? 2.6 : 1.8), widthMinPixels: 3, rounded: true,
+      trailLength: 60, currentTime: time,
+    }));
+    return layers;
+  };
+
+  const { kA, kF, kpiAxe: axe, tirages: tir } = data;
+  const rues = effetRues(kA, kF);
+  const aTransv = data.closure && data.closure.features.some(estTransversale);
+
+  const legend = (
+    <>
+      <span><span style={{ color: '#3cd2ff' }}>â—</span> Voitures</span>
+      <span><span style={{ color: '#ff9f43' }}>â—</span> Voitures qui passaient par la rue ({concernees.size})</span>
+      <span><span style={{ color: '#ff2828' }}>â”</span> Avenue fermÃ©e (jaune = ouverte, Ã  gauche)</span>
+      {aTransv && <span><span style={{ color: '#ff5aaa' }}>â”</span> Transversales fermÃ©es aux carrefours</span>}
+    </>
+  );
+
+  const extra = (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 12 }}>
+      {axe && (
+        <Section titre="Voitures de la rue (tirage 1)" cols={['Actuel', 'Rue fermÃ©e']}
+          note={`${axe.voitures_axe} voitures passent par la section : ${axe.deviees} dÃ©viÃ©es, ${axe.sans_itineraire} sans itinÃ©raire possible (dÃ©part ou arrivÃ©e dans la zone fermÃ©e, donc retirÃ©es : cela explique les trajets terminÃ©s en moins). DurÃ©e comparÃ©e sur les ${axe.comparables} voitures terminÃ©es dans les deux cas.`}>
+          <Ligne label="DurÃ©e moyenne" a={axe.actuel_ref?.duree_moyenne_s} b={axe.rue_fermee?.duree_moyenne_s} unite=" s" />
+        </Section>
+      )}
+      {rues && (
+        <div style={{ background: 'rgba(10, 15, 25, 0.85)', border: '1px solid #333', borderRadius: 12, padding: 14, fontSize: 13, lineHeight: 1.6 }}>
+          <div style={{ color: '#3cd2ff', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 6 }}>Effet sur les autres rues</div>
+          <div>
+            Sur {rues.n} rues mesurÃ©es dans les deux cas :{' '}
+            <b style={{ color: rues.plus > 0 ? COLOR_BAD : '#c9d4e2' }}>{rues.plus} plus congestionnÃ©es</b>,{' '}
+            <b style={{ color: rues.moins > 0 ? COLOR_GOOD : '#c9d4e2' }}>{rues.moins} moins congestionnÃ©es</b>{' '}
+            (variation d'au moins {Math.round(rues.seuil * 100)} points).
+          </div>
+          {rues.top.length > 0 && (
+            <div style={{ color: COLOR_NEUTRAL, fontSize: 11, marginTop: 4 }}>
+              Plus fortes hausses (identifiants SUMO) : {rues.top.map((x) => `${x.rue} (${Math.round(x.avant * 100)} % â†’ ${Math.round(x.apres * 100)} %)`).join(' ; ')}
+            </div>
+          )}
+          <div style={{ color: COLOR_NEUTRAL, fontSize: 11, marginTop: 4 }}>Indicatif : un seul tirage, congestion mesurÃ©e par minute sur 15 min.</div>
+        </div>
+      )}
+      {tir && (
+        <div style={{ background: 'rgba(10, 15, 25, 0.85)', border: '1px solid #333', borderRadius: 12, padding: 14, fontSize: 13, lineHeight: 1.6 }}>
+          <div style={{ color: '#3cd2ff', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 6 }}>Conclusion ({tir.n_tirages} tirages)</div>
+          <div>
+            Voitures de la rue : <b style={{ color: tir.ecart_moyen_axe_s > 0 ? '#ffb347' : '#4ade80' }}>{sg(tir.ecart_moyen_axe_s)} s</b>,
+            {' '}Ã©cart-type {tir.ecart_type_axe_s.toFixed(1).replace('.', ',')} s, plus lentes dans {tir.plus_lent} tirages sur {tir.n_tirages} et plus rapides dans {tir.plus_rapide}.
+          </div>
+          <div>Toutes les voitures communes : <b>{sg(tir.ecart_moyen_tous_s)} s</b>, Ã©cart-type {tir.ecart_type_tous_s.toFixed(1).replace('.', ',')} s.</div>
+          <div style={{ color: COLOR_NEUTRAL, fontSize: 11, marginTop: 6 }}>
+            MÃªme demande dans les deux cas ; seules les voitures qui passaient par la rue sont dÃ©viÃ©es. Les chiffres du tirage 1 servent Ã  la dÃ©mo, la conclusion vient des {tir.n_tirages} tirages.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <ComparePage
+      title="ScÃ©nario : rue fermÃ©e"
+      subtitle="Rabat Hassan, Avenue Allal Ben Abdellah. DonnÃ©es de trafic simulÃ©es (SUMO), pas observÃ©es. Animation : tirage 1."
+      base={{ scenario: BASE, trips: data.tA, kpi: kA }}
+      sim={{ scenario: SIM, trips: data.tF, kpi: kF }}
+      buildings={data.buildings} center={center} makeLayers={makeLayers}
+      legend={legend} extra={extra} zoomLabel="ðŸ” Zoom sur la rue"
+    />
+  );
+}
+===== src\AppVoieReservee.jsx =====
+import React, { useState, useEffect, useMemo } from 'react';
+import { GeoJsonLayer } from '@deck.gl/layers';
+import { TripsLayer } from '@deck.gl/geo-layers';
+import ComparePage, { Ligne, Section, fetchJson, prepareTrips, COLOR_NEUTRAL } from './ComparePage.jsx';
+
+const BASE = { id: 'actuel_bus', label: 'Situation actuelle', hex: '#3cd2ff' };
+const SIM = { id: 'voie_reservee', label: 'Voie rÃ©servÃ©e aux bus', hex: '#4bd37b' };
+
+const TRONCONS_AXE = ['4330541#3', '4330541#7', '4330541#9', '4330541#10', '4330541#11', '4330541#12', '4330541#15', '4330541#18'];
+const DIX_TIRAGES = {
+  voituresAxe: { ecart: '+22,4 s (+7 %)', ecartType: '8,5 s', detail: 'plus lentes dans 10 tirages sur 10' },
+  bus: { ecart: 'âˆ’20,8 s (âˆ’9 %)', ecartType: '10,4 s', detail: 'plus rapides dans 10 tirages sur 10' },
+};
+
+const moyenneAxe = (kpi) => {
+  if (!kpi || !kpi.congestion_par_rue) return null;
+  const vals = TRONCONS_AXE.map((id) => kpi.congestion_par_rue[id]).filter((v) => v !== undefined);
+  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+};
+
+export default function AppVoieReservee() {
+  const [data, setData] = useState(null);
+
+  useEffect(() => {
+    Promise.all([
+      fetchJson('/data/buildings.geojson', null),
+      fetchJson('/data/trajectories_actuel_bus.json', []),
+      fetchJson('/data/trajectories_voie_reservee.json', []),
+      fetchJson('/data/kpi_actuel_bus.json', null),
+      fetchJson('/data/kpi_voie_reservee.json', null),
+      fetchJson('/data/kpi_bus_actuel_bus.json', null),
+      fetchJson('/data/kpi_bus_voie_reservee.json', null),
+      fetchJson('/data/kpi_axe.json', null),
+      fetchJson('/data/axe_4330541.geojson', null),
+    ]).then(([buildings, tA, tV, kA, kV, bA, bV, kpiAxe, axe]) =>
+      setData({ buildings, tA: prepareTrips(tA), tV: prepareTrips(tV), kA, kV, bA, bV, kpiAxe, axe }));
+  }, []);
+
+  const axeFC = useMemo(() => {
+    if (!data || !data.axe) return null;
+    const pick = (kind) => ({ type: 'FeatureCollection', features: data.axe.features.filter((f) => f.properties.kind === kind) });
+    return { axe: pick('axe'), voie: pick('voie_reservee') };
+  }, [data]);
+
+  const center = useMemo(() => {
+    if (!axeFC) return null;
+    const pts = axeFC.axe.features.flatMap((f) => f.geometry.coordinates);
+    if (!pts.length) return null;
+    return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+  }, [axeFC]);
+
+  if (!data) {
+    return <div style={{ color: 'white', padding: 50, background: '#0f1115', height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>Chargement des donnÃ©es...</div>;
+  }
+
+  const makeLayers = (isSim, time) => {
+    const trips = isSim ? data.tV : data.tA;
+    const cars = trips.filter((t) => t.type !== 'bus');
+    const buses = trips.filter((t) => t.type === 'bus');
+    const layers = [];
+    if (axeFC) {
+      layers.push(new GeoJsonLayer({
+        id: 'axe', data: axeFC.axe, stroked: true, filled: false,
+        getLineColor: isSim ? [150, 150, 150, 200] : [255, 215, 0, 255],
+        lineWidthUnits: 'meters', getLineWidth: isSim ? 0.6 : 6, lineWidthMinPixels: isSim ? 1 : 4,
+        parameters: { depthCompare: 'always' },
+      }));
+      if (isSim) {
+        layers.push(new GeoJsonLayer({
+          id: 'voie-reservee', data: axeFC.voie, stroked: true, filled: false,
+          getLineColor: [40, 220, 120, 255], lineWidthUnits: 'meters', getLineWidth: 3, lineWidthMinPixels: 3,
+          parameters: { depthCompare: 'always' },
+        }));
+      }
+    }
+    layers.push(new TripsLayer({
+      id: 'cars', data: cars, getPath: (d) => d.path, getTimestamps: (d) => d.timestamps,
+      getColor: [60, 210, 255], widthUnits: 'meters', getWidth: 1.8, widthMinPixels: 3, rounded: true, trailLength: 60, currentTime: time,
+    }));
+    layers.push(new TripsLayer({
+      id: 'buses', data: buses, getPath: (d) => d.path, getTimestamps: (d) => d.timestamps,
+      getColor: [255, 150, 0], widthUnits: 'meters', getWidth: 2.5, widthMinPixels: 5, rounded: true, trailLength: 120, currentTime: time,
+    }));
+    return layers;
+  };
+
+  const { kA, kV, bA, bV, kpiAxe } = data;
+  const nbBusA = data.tA.filter((t) => t.type === 'bus').length;
+  const nbBusV = data.tV.filter((t) => t.type === 'bus').length;
+
+  const legend = (
+    <>
+      <span><span style={{ color: '#3cd2ff' }}>â—</span> Voitures</span>
+      <span><span style={{ color: '#ff9600' }}>â—</span> Bus (actuel : {nbBusA} Â· voie rÃ©servÃ©e : {nbBusV})</span>
+      <span><span style={{ color: '#ffd700' }}>â”</span> Axe Ã©tudiÃ© (actuel)</span>
+      <span><span style={{ color: '#28dc78' }}>â”</span> Voie rÃ©servÃ©e aux bus</span>
+    </>
+  );
+
+  const extra = (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 12 }}>
+      <Section titre="Axe 4330541 (tirage 1)" cols={['Actuel', 'Voie rÃ©servÃ©e']}
+        note="Congestion de l'axe : moyenne des 8 tronÃ§ons. Elle reste Ã©levÃ©e dans les deux cas : le blocage vient surtout des feux.">
+        {kpiAxe && <Ligne label={`Voitures de l'axe (${kpiAxe.actuel_bus?.n ?? '?'})`} a={kpiAxe.actuel_bus?.duree_moyenne_s} b={kpiAxe.voie_reservee?.duree_moyenne_s} unite=" s" />}
+        <Ligne label="Congestion de l'axe" a={moyenneAxe(kA)} b={moyenneAxe(kV)} facteur={100} digits={0} unite=" %" />
+      </Section>
+      <Section titre={`Bus de l'axe (${bV?.axe_bus_termines ?? '?'}, tirage 1)`} cols={['Actuel', 'Voie rÃ©servÃ©e']}
+        note="Bus dont la ligne emprunte l'axe, comparÃ©s sur les mÃªmes bus dans les deux scÃ©narios.">
+        <Ligne label="Temps de trajet moyen" a={bA?.axe_duree_moyenne_s} b={bV?.axe_duree_moyenne_s} unite=" s" />
+        <Ligne label="Attente moyenne" a={bA?.axe_attente_moyenne_s} b={bV?.axe_attente_moyenne_s} unite=" s" />
+      </Section>
+      <div style={{ background: 'rgba(10, 15, 25, 0.85)', border: '1px solid #333', borderRadius: 12, padding: 14, fontSize: 13, lineHeight: 1.6 }}>
+        <div style={{ color: '#3cd2ff', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 6 }}>Conclusion (10 tirages, ancien modÃ¨le : une seule ligne de bus)</div>
+        <div>Voitures de l'axe : <b style={{ color: '#ffb347' }}>{DIX_TIRAGES.voituresAxe.ecart}</b>, Ã©cart-type {DIX_TIRAGES.voituresAxe.ecartType}, {DIX_TIRAGES.voituresAxe.detail}.</div>
+        <div>Bus : <b style={{ color: '#4ade80' }}>{DIX_TIRAGES.bus.ecart}</b>, Ã©cart-type {DIX_TIRAGES.bus.ecartType}, {DIX_TIRAGES.bus.detail}.</div>
+        <div style={{ color: COLOR_NEUTRAL, fontSize: 11, marginTop: 6 }}>
+          HypothÃ¨ses : 1 bus toutes les 5 min, pas de prioritÃ© aux feux. Les chiffres du tirage 1 servent Ã  la dÃ©mo, les conclusions viennent des 10 tirages.
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <ComparePage
+      title="ScÃ©nario : voie rÃ©servÃ©e aux bus"
+      subtitle="Rabat Hassan, axe 4330541. DonnÃ©es de trafic simulÃ©es (SUMO), pas observÃ©es. Animation : tirage 1."
+      base={{ scenario: BASE, trips: data.tA, kpi: kA }}
+      sim={{ scenario: SIM, trips: data.tV, kpi: kV }}
+      buildings={data.buildings} center={center} makeLayers={makeLayers}
+      legend={legend} extra={extra} zoomLabel="ðŸ” Zoom sur l'axe"
+    />
+  );
+}
+===== src\main.jsx =====
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom';
+import App from './App.jsx';
+import VueCesium from './VueCesium.jsx';
+import AppVoieReservee from './AppVoieReservee.jsx';
+import AppRueFermee from './AppRueFermee.jsx';
+import Login from './pages/Login.jsx';
+import AccueilPublic from './pages/AccueilPublic.jsx';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
+import Layout from './components/Layout.jsx';
+import { AuthProvider } from './context/AuthContext.jsx';
+import './index.css';
+
+// MÃªme valeur de rÃ´le que dans AuthContext.jsx
+const decideur = (page) => <ProtectedRoute allowedRoles={['decider']}>{page}</ProtectedRoute>;
+
+const router = createBrowserRouter([
+  // 1. Routes AVEC la Navbar (englobÃ©es dans le Layout)
+  {
+    path: '/',
+    element: <Layout />,
+    children: [
+      { path: '/', element: <AccueilPublic /> },
+      // Dashboard : pas encore ajoutÃ©, on renvoie vers les scÃ©narios en attendant
+      { path: '/dashboard', element: <Navigate to="/simulation" replace /> },
+      { path: '/decideur', element: <Navigate to="/simulation" replace /> },
+      { path: '/simulation', element: decideur(<App />) },
+      { path: '/cesium', element: <VueCesium /> },
+      { path: '/voie-reservee', element: decideur(<AppVoieReservee />) },
+      { path: '/rue-fermee', element: decideur(<AppRueFermee />) },
+    ],
+  },
+
+  // 2. Routes SANS la Navbar (plein Ã©cran)
+  { path: '/login', element: <Login /> },
+]);
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>
+  </React.StrictMode>,
+);

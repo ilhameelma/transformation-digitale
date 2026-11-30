@@ -1,0 +1,1225 @@
+﻿
+===== main.jsx =====
+
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom';
+import App from './App.jsx';
+import VueCesium from './VueCesium.jsx';
+import AppVoieReservee from './AppVoieReservee.jsx';
+import AppRueFermee from './AppRueFermee.jsx';
+import Login from './pages/Login.jsx';
+import AccueilPublic from './pages/AccueilPublic.jsx';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
+import Layout from './components/Layout.jsx';
+import { AuthProvider } from './context/AuthContext.jsx';
+import './index.css';
+
+// Même valeur de rôle que dans AuthContext.jsx
+const decideur = (page) => <ProtectedRoute allowedRoles={['decider']}>{page}</ProtectedRoute>;
+
+const router = createBrowserRouter([
+  // 1. Routes AVEC la Navbar (englobées dans le Layout)
+  {
+    path: '/',
+    element: <Layout />,
+    children: [
+      { path: '/', element: <AccueilPublic /> },
+      // Dashboard : pas encore ajouté, on renvoie vers les scénarios en attendant
+      { path: '/dashboard', element: <Navigate to="/simulation" replace /> },
+      { path: '/decideur', element: <Navigate to="/simulation" replace /> },
+      { path: '/simulation', element: decideur(<App />) },
+      { path: '/cesium', element: <VueCesium /> },
+      { path: '/voie-reservee', element: decideur(<AppVoieReservee />) },
+      { path: '/rue-fermee', element: decideur(<AppRueFermee />) },
+    ],
+  },
+
+  // 2. Routes SANS la Navbar (plein écran)
+  { path: '/login', element: <Login /> },
+]);
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>
+  </React.StrictMode>,
+);
+
+===== components\ScenarioNav.jsx =====
+
+import React from 'react';
+import { Link } from 'react-router-dom';
+
+// Barre des scénarios, identique à celle de la page principale.
+// À utiliser dans la barre d'outils de chaque page de scénario, à la place du libellé « SCÉNARIO : ... ».
+//
+//   <ScenarioNav current="rue_fermee" showSimBadge />
+//
+// Props :
+//   current       scénario affiché sur la page : 'actuel' | 'pic' | 'rue_fermee' | 'voie_reservee'
+//   mainPath      adresse de la page principale (défaut '/simulation')
+//   showSimBadge  affiche « Données simulées (SUMO) » (à garder sur les pages sans en-tête)
+//   onSelect      page principale uniquement : choix de 'actuel' / 'pic' sans changer de page
+
+const NAV = [
+  { id: 'actuel', label: 'Situation actuelle', hex: '#3cd2ff' },
+  { id: 'pic', label: 'Pic de trafic +30 %', hex: '#ffaa28' },
+  { id: 'rue_fermee', label: 'Rue Fermée', hex: '#ff4b4b', path: '/rue-fermee' },
+  { id: 'voie_reservee', label: 'Voie Réservée', hex: '#4bd37b', path: '/voie-reservee' }
+];
+
+const COLOR_NEUTRAL = '#8a9bb0';
+
+const chipStyle = (active, hex) => ({
+  background: active ? hex : 'transparent',
+  color: active ? '#000' : '#fff',
+  border: `1px solid ${hex}`,
+  padding: '8px 16px',
+  borderRadius: 20,
+  fontWeight: 'bold',
+  fontSize: 13,
+  cursor: active ? 'default' : 'pointer',
+  textDecoration: 'none',
+  transition: 'all 0.2s ease'
+});
+
+export default function ScenarioNav({ current, mainPath = '/simulation', showSimBadge = false, onSelect }) {
+  return (
+    <>
+      <span style={{ color: COLOR_NEUTRAL, fontSize: 13, fontWeight: 'bold', letterSpacing: 1 }}>SCÉNARIOS :</span>
+
+      {NAV.map((s) => {
+        const active = s.id === current;
+        const style = chipStyle(active, s.hex);
+
+        if (active) {
+          return <span key={s.id} aria-current="page" style={style}>{s.label}</span>;
+        }
+        if (s.path) {
+          // scénario qui a sa propre page ; la flèche indique un changement de page depuis la vue principale
+          return <Link key={s.id} to={s.path} style={style}>{s.label}{onSelect ? ' ↗' : ''}</Link>;
+        }
+        if (onSelect) {
+          return <button key={s.id} onClick={() => onSelect(s.id)} style={style}>{s.label}</button>;
+        }
+        return <Link key={s.id} to={`${mainPath}?scenario=${s.id}`} style={style}>{s.label}</Link>;
+      })}
+
+      {showSimBadge && (
+        <span style={{ color: COLOR_NEUTRAL, fontSize: 12, border: '1px dashed #444', borderRadius: 20, padding: '6px 12px' }}>
+          Données simulées (SUMO)
+        </span>
+      )}
+    </>
+  );
+}
+
+===== components\BarreScenario.jsx =====
+
+import { Link } from 'react-router-dom';
+
+// Badge du scénario + bouton « vue réaliste » côte à côte, en haut à droite de la carte.
+// À placer dans le conteneur de la carte (celui qui a position: 'relative').
+export default function BarreScenario({ label, hex, scenarioId, showCesium = true }) {
+    const base = {
+        height: 34, boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center',
+        whiteSpace: 'nowrap', padding: '0 14px', borderRadius: 20, fontSize: 12, fontWeight: 'bold',
+        background: 'rgba(10, 15, 25, 0.85)', border: `1px solid ${hex}`, backdropFilter: 'blur(4px)',
+        pointerEvents: 'auto'
+    };
+    return (
+        <div style={{
+            position: 'absolute', top: 12, left: 12, right: 12, zIndex: 1000,
+            display: 'flex', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', gap: 10,
+            pointerEvents: 'none'
+        }}>
+            <div style={{ ...base, color: hex }}>{label} · données simulées (SUMO)</div>
+            {showCesium && (
+                <Link to={`/cesium?scenario=${scenarioId}`} style={{ ...base, color: '#fff', textDecoration: 'none' }}>
+                    Voir la vue réaliste (Cesium) ↗
+                </Link>
+            )}
+        </div>
+    );
+}
+
+===== components\Navbar.jsx =====
+
+import React, { useContext } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import { AuthContext } from '../context/AuthContext';
+import Logo from './Logo';
+import { C } from '../theme';
+
+// Le lien « Scénarios » reste allumé sur la page de comparaison et sur les deux pages dédiées
+const PAGES_SCENARIOS = ['/simulation', '/rue-fermee', '/voie-reservee'];
+
+const lien = ({ isActive }) => ({
+  color: isActive ? C.cyan : C.text,
+  textDecoration: 'none',
+  fontSize: 15,
+  fontWeight: isActive ? 700 : 500,
+  padding: '6px 2px',
+  borderBottom: `2px solid ${isActive ? C.cyan : 'transparent'}`,
+});
+
+const bouton = (fond, texte, bordure = fond) => ({
+  background: fond, color: texte, border: `1px solid ${bordure}`, padding: '8px 16px',
+  borderRadius: 6, fontWeight: 'bold', fontSize: 14, textDecoration: 'none', cursor: 'pointer',
+});
+
+export default function Navbar() {
+  const { user, isDecider, logout } = useContext(AuthContext);
+  const { pathname } = useLocation();
+
+  return (
+    <nav style={{
+      display: 'flex', alignItems: 'center', gap: 28, padding: '15px 40px',
+      borderBottom: `1px solid ${C.border}`, background: C.bg, width: '100%',
+      boxSizing: 'border-box', position: 'sticky', top: 0, zIndex: 1000
+    }}>
+
+      {/* LOGO */}
+      <Link to="/" style={{ textDecoration: 'none' }}>
+        <Logo taille={30} sousTitre={true} />
+      </Link>
+
+      {/* LIENS DE NAVIGATION */}
+      <div style={{ display: 'flex', gap: 22, marginLeft: 20 }}>
+        <NavLink to="/" end style={lien}>Accueil</NavLink>
+
+        {/* Visibles seulement pour un décideur */}
+        {isDecider && (
+          <>
+            <NavLink
+              to="/simulation"
+              style={() => lien({ isActive: PAGES_SCENARIOS.includes(pathname) })}
+            >
+              Scénarios
+            </NavLink>
+            <NavLink to="/dashboard" style={lien}>Dashboard</NavLink>
+          </>
+        )}
+      </div>
+
+      {/* CONNEXION / INSCRIPTION */}
+      <div style={{ marginLeft: 'auto', display: 'flex', gap: 12, alignItems: 'center' }}>
+        {!user ? (
+          <>
+            <Link to="/login" style={bouton('transparent', C.cyan, C.cyan)}>Se connecter</Link>
+            <Link to="/login?mode=register" style={bouton(C.cyan, '#000')}>S'inscrire</Link>
+          </>
+        ) : (
+          <>
+            <span style={{ color: C.muted, fontSize: 13 }}>{user.email}</span>
+            <button onClick={logout} style={bouton(C.red, '#fff')}>Déconnexion</button>
+          </>
+        )}
+      </div>
+    </nav>
+  );
+}
+
+===== components\Layout.jsx =====
+
+import React from 'react';
+import { Outlet } from 'react-router-dom';
+import Navbar from './Navbar';
+import { C } from '../theme';
+
+export default function Layout() {
+    return (
+        <div style={{ background: C.bg, minHeight: '100vh', color: C.text, fontFamily: 'system-ui, "Segoe UI", sans-serif', width: '100%', margin: 0, padding: 0 }}>
+            <Navbar />
+            <Outlet />
+        </div>
+    );
+}
+
+===== pages\AccueilPublic.jsx =====
+
+import React, { useState, useEffect, useMemo, useRef, useContext } from 'react';
+import DeckGL from '@deck.gl/react';
+import { GeoJsonLayer, TextLayer } from '@deck.gl/layers';
+import { TripsLayer } from '@deck.gl/geo-layers';
+import Map from 'react-map-gl/maplibre';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import { Link } from 'react-router-dom';
+import { AuthContext } from '../context/AuthContext';
+import FondCarte from '../components/FondCarte';
+
+const INITIAL_VIEW_STATE = { longitude: -6.8416, latitude: 34.0209, zoom: 15.3, pitch: 60, bearing: 20, maxPitch: 85 };
+const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+const LOOP_SECONDS = 300;
+
+const KPIS = [
+    { key: 'temps_trajet_moyen_s', label: 'Temps de trajet moyen', unit: ' s', digits: 0 },
+    { key: 'vitesse_moyenne_kmh', label: 'Vitesse moyenne', unit: ' km/h', digits: 1 },
+    { key: 'congestion_moyenne', label: 'Congestion moyenne', unit: ' %', digits: 0, factor: 100 },
+    { key: 'co2_total_g', label: 'CO₂ total', unit: ' kg', digits: 0, factor: 0.001 },
+];
+
+const COLOR_BAD = '#ff4b4b';
+const COLOR_NEUTRAL = '#8a9bb0';
+
+const getJson = (url, fallback) => fetch(url).then((r) => (r.ok ? r.json() : fallback)).catch(() => fallback);
+
+async function loadScenario(id) {
+    const [kpi, raw] = await Promise.all([
+        getJson(`/data/kpi_${id}.json`, null),
+        getJson(`/data/trajectories_${id}.json`, [])
+    ]);
+    const trips = (Array.isArray(raw) ? raw : []).map((v) => ({
+        path: v.path.map((p) => [p[0], p[1]]),
+        timestamps: v.timestamps || v.path.map((p) => p[2])
+    })).filter((t) => t.path.length > 1);
+    return { kpi, trips, missing: !kpi && trips.length === 0 };
+}
+
+function buildLabels(kpi, networkEdges, max) {
+    if (!kpi || !kpi.congestion_par_rue || !networkEdges) return [];
+    const edgeInfo = {};
+    networkEdges.features.forEach((f) => {
+        const rawId = f.properties.osmid || f.properties.id;
+        if (!rawId) return;
+        const idMatches = String(rawId).match(/\d+/g);
+        if (idMatches && f.geometry && f.geometry.type === 'LineString') {
+            const coords = f.geometry.coordinates;
+            const mid = coords[Math.floor(coords.length / 2)];
+            let name = String(f.properties.name || 'Rue');
+            if (name.startsWith('[')) {
+                const m = name.match(/'([^']+)'|"([^"]+)"/);
+                name = m ? (m[1] || m[2]) : name.replace(/[[\]]/g, '');
+            }
+            name = name.replace(/[\u0600-\u06FF]/g, '').replace(/\s+/g, ' ').trim();
+            if (name === '') name = 'Rue sans nom';
+            idMatches.forEach((id) => { edgeInfo[id] = { name, position: [mid[0], mid[1], 20] }; });
+        }
+    });
+    const sorted = Object.entries(kpi.congestion_par_rue).sort((a, b) => b[1] - a[1]);
+    const out = [];
+    for (const [edgeId, rate] of sorted) {
+        if (out.length >= max) break;
+        const info = edgeInfo[edgeId];
+        if (!info) continue;
+        const tooClose = out.some((e) => Math.hypot(info.position[0] - e.position[0], info.position[1] - e.position[1]) < 0.003);
+        if (tooClose) continue;
+        out.push({ name: info.name, position: info.position, rate, label: rate > 0.75 ? 'Sévère' : rate > 0.5 ? 'Élevée' : 'Modérée' });
+    }
+    return out;
+}
+
+const fmt = (v, digits) => Number(v).toFixed(digits);
+
+function MapPanel({ viewState, onViewStateChange, buildings, scenario, data, labels, time, height, kpiOverlay, droneButton, cesiumButton }) {
+    const layers = [];
+    if (buildings) layers.push(new GeoJsonLayer({ id: 'buildings', data: buildings, extruded: true, getElevation: (f) => f.properties.height || 10, getFillColor: [40, 45, 55], pickable: false, material: { ambient: 0.4, diffuse: 0.6, shininess: 32 } }));
+    if (data && data.trips.length > 0) layers.push(new TripsLayer({ id: 'trips', data: data.trips, getPath: (d) => d.path, getTimestamps: (d) => d.timestamps, getColor: scenario.color, widthMinPixels: 4, rounded: true, trailLength: 150, currentTime: time }));
+    if (labels && labels.length > 0) layers.push(new TextLayer({ id: 'street-labels', data: labels, getPosition: (d) => d.position, getText: (d) => `${d.name}\n${d.label}`, getSize: 12, characterSet: 'auto', getColor: [255, 255, 255, 255], getBackgroundColor: [20, 25, 35, 220], backgroundPadding: [4, 2], getTextAnchor: 'middle', getAlignmentBaseline: 'bottom', getPixelOffset: [0, -15], billboard: true }));
+
+    return (
+        <div style={{ position: 'relative', width: '100%', height, borderRadius: 12, overflow: 'hidden', border: `1px solid ${scenario.hex}55`, boxShadow: '0 10px 30px rgba(0,0,0,0.5)', background: '#000' }}>
+            <div style={{ position: 'absolute', top: 20, right: 20, zIndex: 1000 }}>
+                {cesiumButton}
+            </div>
+            {kpiOverlay}
+            {droneButton}
+            <DeckGL viewState={viewState} onViewStateChange={({ viewState: vs }) => onViewStateChange(vs)} controller={true} layers={layers} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+                <Map mapStyle={MAP_STYLE} style={{ width: '100%', height: '100%' }} />
+            </DeckGL>
+        </div>
+    );
+}
+
+function KpiOverlay({ kpi, scenario }) {
+    if (!kpi) return null;
+    const rows = KPIS.filter((d) => kpi[d.key] != null).slice(0, 4);
+    return (
+        <div style={{ position: 'absolute', top: 20, left: 20, zIndex: 1000, background: 'rgba(10, 15, 25, 0.85)', color: 'white', padding: 20, borderRadius: 8, border: `1px solid ${scenario.hex}44`, backdropFilter: 'blur(8px)', width: 260 }}>
+            <h4 style={{ margin: '0 0 12px', color: scenario.hex, fontSize: 11, textTransform: 'uppercase', letterSpacing: '1.5px' }}>{scenario.label}</h4>
+            {rows.map((d) => {
+                const isCongestion = d.key === 'congestion_moyenne';
+                const value = kpi[d.key] * (d.factor || 1);
+                const color = isCongestion && value > 20 ? COLOR_BAD : 'white';
+                return (
+                    <div key={d.key} style={{ display: 'flex', justifyContent: 'space-between', margin: '8px 0', fontSize: 13 }}>
+                        <span style={{ color: COLOR_NEUTRAL }}>{d.label}</span>
+                        <span style={{ fontWeight: 'bold', color }}>{fmt(value, d.digits)}{d.unit}</span>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+function DroneButton({ onClick, isDroneMode }) {
+    return (
+        <button onClick={onClick} disabled={isDroneMode} style={{ position: 'absolute', bottom: 20, right: 20, zIndex: 1000, background: isDroneMode ? COLOR_BAD : '#3cd2ff', color: isDroneMode ? 'white' : '#000', border: 'none', padding: '12px 20px', borderRadius: 30, fontWeight: 'bold', cursor: isDroneMode ? 'not-allowed' : 'pointer', fontSize: 14, boxShadow: '0 4px 15px rgba(60, 210, 255, 0.4)' }}>
+            {isDroneMode ? '⏹ Vol en cours...' : '🎬 Lancer le vol'}
+        </button>
+    );
+}
+
+export default function AccueilPublic() {
+    const { user } = useContext(AuthContext);
+    const isDecider = user?.role === 'decider';
+
+    const [viewState, setViewState] = useState(INITIAL_VIEW_STATE);
+    const [time, setTime] = useState(0);
+    const [common, setCommon] = useState({ loaded: false, buildings: null, networkEdges: null });
+    const [scenarioData, setScenarioData] = useState({});
+    const [isDroneMode, setIsDroneMode] = useState(false);
+    const timeRef = useRef(0);
+
+    useEffect(() => {
+        Promise.all([getJson('/data/buildings.geojson', null), getJson('/data/network_edges.geojson', null)]).then(
+            ([buildings, networkEdges]) => setCommon({ loaded: true, buildings, networkEdges })
+        );
+    }, []);
+
+    useEffect(() => {
+        if (!scenarioData['actuel']) {
+            loadScenario('actuel').then((d) => setScenarioData((prev) => ({ ...prev, 'actuel': d })));
+        }
+    }, []);
+
+    const labels = useMemo(() => {
+        const out = {};
+        Object.entries(scenarioData).forEach(([id, d]) => { out[id] = buildLabels(d.kpi, common.networkEdges, 3); });
+        return out;
+    }, [scenarioData, common.networkEdges]);
+
+    useEffect(() => {
+        let animationFrameId;
+        const animate = () => { timeRef.current = (timeRef.current + 0.2) % LOOP_SECONDS; setTime(timeRef.current); animationFrameId = requestAnimationFrame(animate); };
+        animationFrameId = requestAnimationFrame(animate);
+        return () => cancelAnimationFrame(animationFrameId);
+    }, []);
+
+    const handleDroneFlight = () => {
+        setIsDroneMode(true);
+        setViewState(prev => ({ ...prev, longitude: prev.longitude + 0.002, latitude: prev.latitude - 0.002, zoom: 17.5, pitch: 50, bearing: 0, transitionDuration: 3000 }));
+        setTimeout(() => { setViewState((prev) => ({ ...prev, zoom: 16.5, pitch: 65, bearing: 30, transitionDuration: 3000 })); }, 3500);
+        setTimeout(() => { setViewState({ ...INITIAL_VIEW_STATE, transitionDuration: 4000 }); setIsDroneMode(false); }, 7000);
+    };
+
+    const ready = common.loaded && scenarioData['actuel'];
+    if (!ready) return <div style={{ color: 'white', padding: 50, background: '#0f1115', height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>Chargement des données...</div>;
+
+    const selectedScenario = { id: 'actuel', label: 'Situation actuelle', color: [60, 210, 255], hex: '#3cd2ff' };
+
+    const cesiumButton = (
+        <Link
+            to="/cesium?scenario=actuel"
+            style={{
+                background: '#333',
+                color: '#fff',
+                border: '1px solid #555',
+                padding: '10px 20px',
+                borderRadius: 6,
+                textDecoration: 'none',
+                fontWeight: 'bold',
+                fontSize: 14,
+                display: 'inline-block'
+            }}
+        >
+            Voir la vue réaliste (Cesium) ↗
+        </Link>
+    );
+
+    return (
+        <div style={{ minHeight: '100vh', background: '#0f1115', color: 'white', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
+
+            {/* SECTION 1 : COUVERTURE */}
+            <section style={{ position: 'relative', height: '85vh', width: '100%', overflow: 'hidden' }}>
+                <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+                    <FondCarte />
+                </div>
+                <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, background: 'linear-gradient(to bottom, rgba(15,17,21,0.2) 0%, rgba(15,17,21,0.5) 50%, rgba(15,17,21,0.95) 100%)', zIndex: 1 }} />
+                <div style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', textAlign: 'center', padding: '0 20px' }}>
+                    <h1 style={{ fontSize: 'clamp(40px, 6vw, 64px)', fontWeight: 800, margin: '0 0 20px', lineHeight: 1.1, color: '#fff', textShadow: '0 4px 20px rgba(0,0,0,0.9)' }}>
+                        Explorez la mobilité de <br />
+                        <span style={{ color: '#3cd2ff' }}>Rabat Hassan</span>
+                    </h1>
+                    <p style={{ fontSize: 'clamp(16px, 2vw, 22px)', color: '#f0f0f0', marginBottom: 40, maxWidth: 700, textShadow: '0 2px 10px rgba(0,0,0,0.9)' }}>
+                        Découvrez la situation actuelle du trafic dans la zone Hassan.
+                    </p>
+                    <a href="#situation" style={{ display: 'inline-block', background: '#3cd2ff', color: '#000', padding: '16px 36px', borderRadius: 30, fontWeight: 'bold', fontSize: 18, textDecoration: 'none', boxShadow: '0 4px 20px rgba(60,210,255,0.6)' }}>
+                        Voir la situation en 3D ↓
+                    </a>
+                </div>
+            </section>
+
+            {/* SECTION 2 : LA CARTE 3D */}
+            <section
+                id="situation"
+                style={{
+                    paddingTop: 40,
+                    paddingBottom: 40,
+                    paddingLeft: 20,
+                    paddingRight: 20,
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    maxWidth: 1400,
+                    margin: '0 auto',
+                    width: '100%'
+                }}
+            >
+                <div style={{ width: '100%', height: '75vh' }}>
+                    <MapPanel
+                        viewState={viewState}
+                        onViewStateChange={setViewState}
+                        buildings={common.buildings}
+                        scenario={selectedScenario}
+                        data={scenarioData['actuel']}
+                        labels={labels['actuel']}
+                        time={time}
+                        height="100%"
+                        kpiOverlay={<KpiOverlay kpi={scenarioData['actuel'].kpi} scenario={selectedScenario} />}
+                        droneButton={<DroneButton onClick={handleDroneFlight} isDroneMode={isDroneMode} />}
+                        cesiumButton={cesiumButton}
+                    />
+                </div>
+            </section>
+
+            {/* =========================================
+                SECTION 5 : À PROPOS DE LA ZONE (CARTE OSM GRISE)
+            ========================================= */}
+            <section style={{ padding: '80px 20px', background: '#161a22' }}>
+                <div style={{ maxWidth: 1200, margin: '0 auto', display: 'flex', flexWrap: 'wrap', gap: 50, alignItems: 'center' }}>
+
+                    {/* Colonne de gauche : Texte et chiffres */}
+                    <div style={{ flex: '1 1 400px' }}>
+                        <h2 style={{ fontSize: 36, color: '#fff', marginBottom: 20 }}>
+                            À propos de la <span style={{ color: '#3cd2ff' }}>Zone Hassan</span>
+                        </h2>
+                        <p style={{ color: '#8a9bb0', fontSize: 18, lineHeight: 1.6, marginBottom: 30 }}>
+                            Le quartier Hassan est un carrefour stratégique de la capitale.
+                            Notre jumeau numérique se concentre sur cette zone pour analyser les flux de mobilité,
+                            la congestion et les impacts environnementaux.
+                        </p>
+
+                        {/* Nouvelles informations (Contexte & Technique) */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: 20, borderRadius: 12, border: '1px solid #333' }}>
+                                <div style={{ fontSize: 28, fontWeight: 'bold', color: '#3cd2ff' }}>2.5 km²</div>
+                                <div style={{ fontSize: 14, color: '#8a9bb0' }}>Superficie de la zone</div>
+                            </div>
+                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: 20, borderRadius: 12, border: '1px solid #333' }}>
+                                <div style={{ fontSize: 28, fontWeight: 'bold', color: '#3cd2ff' }}>+150</div>
+                                <div style={{ fontSize: 14, color: '#8a9bb0' }}>Rues modélisées</div>
+                            </div>
+                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: 20, borderRadius: 12, border: '1px solid #333' }}>
+                                <div style={{ fontSize: 28, fontWeight: 'bold', color: '#3cd2ff' }}>15 min</div>
+                                <div style={{ fontSize: 14, color: '#8a9bb0' }}>Durée de la simulation</div>
+                            </div>
+                            <div style={{ background: 'rgba(255,255,255,0.03)', padding: 20, borderRadius: 12, border: '1px solid #333' }}>
+                                <div style={{ fontSize: 28, fontWeight: 'bold', color: '#3cd2ff' }}>SUMO</div>
+                                <div style={{ fontSize: 14, color: '#8a9bb0' }}>Logiciel de simulation</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Colonne de droite : La carte OSM grise */}
+                    <div style={{ flex: '1 1 400px' }}>
+                        <div style={{
+                            borderRadius: 16,
+                            overflow: 'hidden',
+                            border: '1px solid #333',
+                            boxShadow: '0 20px 40px rgba(0,0,0,0.4)',
+                            position: 'relative',
+                            height: 420
+                        }}>
+
+                            {/* L'iframe OSM avec le filtre gris doux */}
+                            <iframe
+                                width="100%"
+                                height="100%"
+                                frameBorder="0"
+                                scrolling="no"
+                                marginHeight="0"
+                                marginWidth="0"
+                                src="https://www.openstreetmap.org/export/embed.html?bbox=-6.855%2C34.010%2C-6.825%2C34.030&amp;layer=mapnik&amp;marker=34.0209%2C-6.8416"
+                                style={{
+                                    border: 'none',
+                                    filter: 'grayscale(100%) contrast(1.1) brightness(0.9)'
+                                }}
+                            />
+
+                            {/* Badge sur la carte */}
+                            <div style={{
+                                position: 'absolute',
+                                bottom: 20,
+                                left: 20,
+                                background: 'rgba(10, 15, 25, 0.9)',
+                                color: '#fff',
+                                padding: '8px 16px',
+                                borderRadius: 8,
+                                border: '1px solid #3cd2ff',
+                                fontWeight: 'bold',
+                                fontSize: 14,
+                                pointerEvents: 'none'
+                            }}>
+                                📍 Quartier Hassan, Rabat
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </section>
+
+        </div>
+    );
+}
+
+===== components\MiniCarteRabat.jsx =====
+
+import React, { useState, useEffect } from 'react';
+import Map, { Source, Layer } from 'react-map-gl/maplibre';
+import 'maplibre-gl/dist/maplibre-gl.css';
+
+// Coordonnées approximatives d'un polygone entourant la zone Hassan
+// (On utilisera les vraies données buildings.geojson plus tard, mais pour l'effet visuel c'est parfait)
+const zoneHassan = {
+    type: 'Feature',
+    geometry: {
+        type: 'Polygon',
+        coordinates: [[
+            [-6.855, 34.030], // Coin haut gauche
+            [-6.825, 34.030], // Coin haut droit
+            [-6.825, 34.010], // Coin bas droit
+            [-6.855, 34.010], // Coin bas gauche
+            [-6.855, 34.030]  // Fermeture
+        ]]
+    }
+};
+
+const STYLE_PLAN = 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json'; // Fond clair
+
+export default function MiniCarteRabat({ onClick }) {
+    const [viewState, setViewState] = useState({
+        longitude: -6.8416,
+        latitude: 34.0209,
+        zoom: 12.5, // Vue large sur Rabat
+        pitch: 0,
+        bearing: 0,
+    });
+
+    // Animation de zoom au survol
+    const handleMouseEnter = () => {
+        setViewState(prev => ({ ...prev, zoom: 13.5, transitionDuration: 1000 }));
+    };
+
+    const handleMouseLeave = () => {
+        setViewState(prev => ({ ...prev, zoom: 12.5, transitionDuration: 1000 }));
+    };
+
+    return (
+        <div
+            onClick={onClick}
+            onMouseEnter={handleMouseEnter}
+            onMouseLeave={handleMouseLeave}
+            style={{
+                width: '100%',
+                height: '100%',
+                minHeight: 300,
+                borderRadius: 12,
+                overflow: 'hidden',
+                cursor: 'pointer',
+                border: '1px solid #333',
+                position: 'relative'
+            }}
+        >
+            <Map
+                {...viewState}
+                onMove={evt => setViewState(evt.viewState)}
+                mapStyle={STYLE_PLAN}
+                interactive={false} // Désactivé pour que ce soit juste un visuel
+            >
+                {/* Polygone de la zone Hassan */}
+                <Source id="zone-hassan" type="geojson" data={zoneHassan}>
+                    <Layer
+                        id="zone-fill"
+                        type="fill"
+                        paint={{
+                            'fill-color': '#3cd2ff',
+                            'fill-opacity': 0.2,
+                        }}
+                    />
+                    <Layer
+                        id="zone-outline"
+                        type="line"
+                        paint={{
+                            'line-color': '#3cd2ff',
+                            'line-width': 2,
+                        }}
+                    />
+                </Source>
+            </Map>
+
+            {/* Overlay avec texte */}
+            <div style={{
+                position: 'absolute', bottom: 20, left: 20,
+                background: 'rgba(10, 15, 25, 0.85)', padding: '10px 20px',
+                borderRadius: 8, border: '1px solid #3cd2ff',
+                color: 'white', fontWeight: 'bold', pointerEvents: 'none'
+            }}>
+                📍 Zone Hassan, Rabat
+            </div>
+        </div>
+    );
+}
+
+===== pages\Decideur.jsx =====
+
+import React, { useState, useEffect, useContext } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { AuthContext } from '../context/AuthContext';
+
+// Chaque scénario ouvre la page déjà dessinée pour lui (App.jsx, AppRueFermee, AppVoieReservee)
+const SCENARIOS = [
+  { id: 'actuel', label: 'Situation actuelle', color: '#3cd2ff', icon: '📊', desc: 'Référence de base' },
+  { id: 'pic', label: 'Pic de trafic +30%', color: '#ffaa28', icon: '📈', desc: 'Simule une augmentation soudaine.', to: '/simulation?scenario=pic&compare=1' },
+  { id: 'rue_fermee', label: 'Rue fermée', color: '#ff4b4b', icon: '🚧', desc: 'Ferme une avenue principale.', to: '/rue-fermee' },
+  { id: 'voie_reservee', label: 'Voie réservée aux bus', color: '#4bd37b', icon: '🚌', desc: 'Ajoute une voie de bus dédiée.', to: '/voie-reservee' },
+];
+
+const getJson = (url, fallback) => fetch(url).then((r) => (r.ok ? r.json() : fallback)).catch(() => fallback);
+
+export default function Decideur() {
+  const { user } = useContext(AuthContext);
+  const navigate = useNavigate();
+  const [kpiData, setKpiData] = useState({});
+
+  // KPI pour les aperçus et la vue d'ensemble
+  useEffect(() => {
+    Promise.all(SCENARIOS.map((s) => getJson(`/data/kpi_${s.id}.json`, null))).then((results) => {
+      const data = {};
+      SCENARIOS.forEach((s, i) => { if (results[i]) data[s.id] = results[i]; });
+      setKpiData(data);
+    });
+  }, []);
+
+  const kpiCard = (label, value, unit, color) => (
+    <div style={{ background: 'rgba(255,255,255,0.03)', padding: 15, borderRadius: 8, border: '1px solid #333', textAlign: 'center' }}>
+      <div style={{ fontSize: 12, color: '#8a9bb0', marginBottom: 5 }}>{label}</div>
+      <div style={{ fontSize: 20, fontWeight: 'bold', color: color || '#fff' }}>{value} <span style={{ fontSize: 12, color: '#8a9bb0' }}>{unit}</span></div>
+    </div>
+  );
+
+  const prenom = user?.name || user?.email?.split('@')[0];
+
+  return (
+    <div style={{ minHeight: '100vh', background: '#0f1115', color: 'white', paddingBottom: 60 }}>
+
+      {/* 1. HERO COURT */}
+      <section style={{ padding: '60px 20px 40px', textAlign: 'center', background: 'linear-gradient(to bottom, #161a22, #0f1115)' }}>
+        <h1 style={{ fontSize: 42, fontWeight: 800, margin: '0 0 10px' }}>Espace Décideur</h1>
+        <p style={{ fontSize: 18, color: '#8a9bb0', maxWidth: 700, margin: '0 auto' }}>
+          Bonjour {prenom} ! Explorez les scénarios et comparez-les à la situation actuelle.
+        </p>
+      </section>
+
+      <div style={{ maxWidth: 1400, margin: '0 auto', padding: '0 20px' }}>
+
+        {/* 2. SCÉNARIOS */}
+        <section style={{ marginBottom: 60 }}>
+          <h2 style={{ fontSize: 28, marginBottom: 30, textAlign: 'center' }}>Choisissez un scénario à comparer</h2>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 20, alignItems: 'stretch' }}>
+
+            {/* GAUCHE : référence */}
+            <div style={{ background: 'rgba(60, 210, 255, 0.05)', border: '1px solid #3cd2ff55', borderRadius: 16, padding: 30, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 24 }}>
+              <div>
+                <div style={{ fontSize: 40, marginBottom: 15 }}>📊</div>
+                <h3 style={{ fontSize: 22, color: '#3cd2ff', margin: '0 0 10px' }}>Situation actuelle</h3>
+                <p style={{ color: '#cfd8e3', fontSize: 14, margin: 0 }}>La référence fixe pour toutes les comparaisons.</p>
+              </div>
+
+              {kpiData['actuel'] && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  {kpiCard('Temps trajet', kpiData['actuel'].temps_trajet_moyen_s?.toFixed(0), 's')}
+                  {kpiCard('Vitesse', kpiData['actuel'].vitesse_moyenne_kmh?.toFixed(1), 'km/h')}
+                  {kpiCard('Congestion', (kpiData['actuel'].congestion_moyenne * 100).toFixed(0), '%', '#ff4b4b')}
+                  {kpiCard('CO₂', (kpiData['actuel'].co2_total_g * 0.001).toFixed(0), 'kg')}
+                </div>
+              )}
+            </div>
+
+            {/* DROITE : les 3 scénarios */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              {SCENARIOS.filter((s) => s.id !== 'actuel').map((s) => (
+                <div key={s.id} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid #333', borderRadius: 16, padding: 20, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 15, marginBottom: 15 }}>
+                    <div style={{ fontSize: 30 }}>{s.icon}</div>
+                    <div>
+                      <h3 style={{ fontSize: 18, color: s.color, margin: 0 }}>{s.label}</h3>
+                      <p style={{ color: '#8a9bb0', fontSize: 13, margin: '5px 0 0' }}>{s.desc}</p>
+                    </div>
+                  </div>
+
+                  {kpiData[s.id] && kpiData['actuel'] && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#cfd8e3', marginBottom: 15, borderTop: '1px solid #333', paddingTop: 10 }}>
+                      <span>Aperçu :</span>
+                      <span style={{ color: s.color, fontWeight: 'bold' }}>
+                        Temps : {((kpiData[s.id].temps_trajet_moyen_s - kpiData['actuel'].temps_trajet_moyen_s) / kpiData['actuel'].temps_trajet_moyen_s * 100).toFixed(1)}%
+                      </span>
+                    </div>
+                  )}
+
+                  <button
+                    onClick={() => navigate(s.to)}
+                    style={{ width: '100%', background: s.color, color: '#000', border: 'none', padding: '10px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', fontSize: 14 }}
+                  >
+                    Lancer la comparaison
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 3. VUE D'ENSEMBLE */}
+        <section style={{ marginBottom: 60 }}>
+          <h2 style={{ fontSize: 28, marginBottom: 30, textAlign: 'center' }}>Vue d'ensemble des scénarios</h2>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 30 }}>
+            {[
+              { titre: 'Temps de trajet moyen (s)', key: 'temps_trajet_moyen_s', facteur: 1, unite: ' s' },
+              { titre: 'Congestion moyenne (%)', key: 'congestion_moyenne', facteur: 100, unite: ' %' },
+            ].map((m) => {
+              const max = Math.max(...SCENARIOS.map((x) => (kpiData[x.id]?.[m.key] || 0) * m.facteur));
+              return (
+                <div key={m.key} style={{ background: '#161a22', padding: 20, borderRadius: 12, border: '1px solid #333' }}>
+                  <h3 style={{ fontSize: 18, marginBottom: 15 }}>{m.titre}</h3>
+                  {SCENARIOS.map((s) => {
+                    if (!kpiData[s.id]) return null;
+                    const val = kpiData[s.id][m.key] * m.facteur;
+                    return (
+                      <div key={s.id} style={{ marginBottom: 10 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 3 }}>
+                          <span style={{ color: s.color }}>{s.label}</span>
+                          <span style={{ fontWeight: 'bold' }}>{val.toFixed(0)}{m.unite}</span>
+                        </div>
+                        <div style={{ height: 8, background: '#333', borderRadius: 4, overflow: 'hidden' }}>
+                          <div style={{ width: `${max ? (val / max) * 100 : 0}%`, height: '100%', background: s.color }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 4. À PROPOS */}
+        <section style={{ padding: '80px 20px', background: '#161a22', borderRadius: 16, marginTop: 40 }}>
+          <div style={{ maxWidth: 1200, margin: '0 auto', display: 'flex', flexWrap: 'wrap', gap: 50, alignItems: 'center' }}>
+            <div style={{ flex: '1 1 400px' }}>
+              <h2 style={{ fontSize: 36, color: '#fff', marginBottom: 20 }}>
+                À propos de la <span style={{ color: '#3cd2ff' }}>Zone Hassan</span>
+              </h2>
+              <p style={{ color: '#8a9bb0', fontSize: 18, lineHeight: 1.6, marginBottom: 30 }}>
+                Le jumeau numérique se concentre sur le quartier Hassan, à Rabat, pour analyser les flux de mobilité.
+              </p>
+            </div>
+            <div style={{ flex: '1 1 400px', height: 300, borderRadius: 16, overflow: 'hidden', border: '1px solid #333' }}>
+              <iframe
+                title="Carte OpenStreetMap du quartier Hassan"
+                width="100%"
+                height="100%"
+                frameBorder="0"
+                scrolling="no"
+                src="https://www.openstreetmap.org/export/embed.html?bbox=-6.855%2C34.010%2C-6.825%2C34.030&layer=mapnik&marker=34.0209%2C-6.8416"
+                style={{ border: 'none', filter: 'grayscale(100%) contrast(1.1) brightness(0.9)' }}
+              />
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  );
+}
+
+===== pages\Simulation.jsx =====
+
+import React, { useContext } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AuthContext } from '../context/AuthContext';
+import MiniCarteRabat from '../components/MiniCarteRabat';
+import { C } from '../theme';
+
+export default function AccueilPublic() {
+    const { isDecider } = useContext(AuthContext);
+    const navigate = useNavigate();
+
+    return (
+        <main style={{ maxWidth: 1100, margin: '0 auto', padding: '60px 24px', color: '#e6edf5', background: '#0f1115', minHeight: '100vh' }}>
+
+            {/* SECTION HERO */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 40, alignItems: 'center', marginBottom: 60 }}>
+                <div>
+                    <h1 style={{ fontSize: 48, lineHeight: 1.1, margin: '0 0 20px', fontWeight: 800 }}>
+                        Testez une décision de mobilité avant de l'appliquer
+                    </h1>
+                    <p style={{ fontSize: 18, color: '#8a9bb0', lineHeight: 1.6, marginBottom: 30 }}>
+                        Un jumeau numérique de la zone Hassan, à Rabat, pour mesurer l'effet d'un aménagement avant les travaux.
+                    </p>
+                    <div style={{ display: 'flex', gap: 15 }}>
+                        <button
+                            onClick={() => navigate('/simulation')}
+                            style={{ background: '#3cd2ff', color: '#000', padding: '14px 28px', borderRadius: 8, fontWeight: 'bold', fontSize: 16, border: 'none', cursor: 'pointer' }}
+                        >
+                            Voir la situation actuelle
+                        </button>
+                        {!isDecider && (
+                            <Link
+                                to="/login?mode=register"
+                                style={{ background: 'transparent', color: '#3cd2ff', padding: '14px 28px', borderRadius: 8, fontWeight: 'bold', fontSize: 16, border: '1px solid #3cd2ff', textDecoration: 'none' }}
+                            >
+                                Créer un compte décideur
+                            </Link>
+                        )}
+                    </div>
+                </div>
+
+                {/* LA MINI CARTE DE RABAT */}
+                <div style={{ height: 350 }}>
+                    <MiniCarteRabat onClick={() => navigate('/simulation')} />
+                </div>
+            </div>
+
+            {/* SECTION EXPLICATION */}
+            <section style={{ marginBottom: 60 }}>
+                <h2 style={{ fontSize: 32, marginBottom: 20 }}>Comment lire la carte ?</h2>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 20 }}>
+                    <div style={{ background: 'rgba(255,255,255,0.02)', padding: 24, borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <h3 style={{ margin: '0 0 10px', color: '#3cd2ff' }}>🔵 Points lumineux</h3>
+                        <p style={{ margin: 0, color: '#8a9bb0' }}>Ce sont les véhicules simulés qui circulent dans la zone.</p>
+                    </div>
+                    <div style={{ background: 'rgba(255,255,255,0.02)', padding: 24, borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <h3 style={{ margin: '0 0 10px', color: '#ff4b4b' }}>🔴 Rues rouges</h3>
+                        <p style={{ margin: 0, color: '#8a9bb0' }}>Les rues où le trafic est très congestionné.</p>
+                    </div>
+                    <div style={{ background: 'rgba(255,255,255,0.02)', padding: 24, borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <h3 style={{ margin: '0 0 10px', color: '#4bd37b' }}>🟢 Rues vertes</h3>
+                        <p style={{ margin: 0, color: '#8a9bb0' }}>Les rues où la circulation est fluide.</p>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    );
+}
+
+===== AppRueFermee.jsx =====
+
+import React, { useState, useEffect, useMemo } from 'react';
+import { GeoJsonLayer, ScatterplotLayer } from '@deck.gl/layers';
+import { TripsLayer } from '@deck.gl/geo-layers';
+import ComparePage, { Ligne, Section, fetchJson, prepareTrips, COLOR_NEUTRAL, COLOR_GOOD, COLOR_BAD } from './ComparePage.jsx';
+
+const BASE = { id: 'actuel_ref', label: 'Situation actuelle', hex: '#3cd2ff' };
+const SIM = { id: 'rue_fermee', label: 'Rue fermée', hex: '#ff4b4b' };
+
+const estTransversale = (f) => !!(f.properties && f.properties.type === 'transversale');
+const avenueFeatures = (closure) => closure.features.filter((f) => !estTransversale(f));
+const sg = (x, d = 1) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d).replace('.', ',')}`;
+
+function effetRues(kA, kF, seuil = 0.1) {
+  const a = kA && kA.congestion_par_rue;
+  const f = kF && kF.congestion_par_rue;
+  if (!a || !f) return null;
+  const diffs = Object.keys(a).filter((e) => e in f).map((e) => ({ rue: e, avant: a[e], apres: f[e], d: f[e] - a[e] }));
+  return {
+    n: diffs.length, seuil,
+    plus: diffs.filter((x) => x.d >= seuil).length,
+    moins: diffs.filter((x) => x.d <= -seuil).length,
+    top: [...diffs].sort((x, y) => y.d - x.d).slice(0, 3).filter((x) => x.d >= seuil),
+  };
+}
+
+export default function AppRueFermee() {
+  const [data, setData] = useState(null);
+
+  useEffect(() => {
+    Promise.all([
+      fetchJson('/data/buildings.geojson', null),
+      fetchJson('/data/trajectories_actuel_ref.json', []),
+      fetchJson('/data/trajectories_rue_fermee.json', []),
+      fetchJson('/data/kpi_actuel_ref.json', null),
+      fetchJson('/data/kpi_rue_fermee.json', null),
+      fetchJson('/data/kpi_axe_rue_fermee.json', null),
+      fetchJson('/data/tirages_rue_fermee.json', null),
+      fetchJson('/data/closure.geojson', null),
+      fetchJson('/data/rue_fermee_troncons.geojson', null),
+    ]).then(([buildings, tA, tF, kA, kF, kpiAxe, tirages, closureOsm, troncons]) =>
+      setData({ buildings, tA: prepareTrips(tA), tF: prepareTrips(tF), kA, kF, kpiAxe, tirages, closure: troncons || closureOsm }));
+  }, []);
+
+  const center = useMemo(() => {
+    if (!data || !data.closure) return null;
+    const pts = avenueFeatures(data.closure).flatMap((f) => f.geometry.coordinates);
+    if (!pts.length) return null;
+    return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+  }, [data]);
+
+  const extremites = useMemo(() => {
+    if (!data || !data.closure) return [];
+    const pts = avenueFeatures(data.closure).flatMap((f) => f.geometry.coordinates);
+    if (pts.length < 2) return [];
+    let best = [pts[0], pts[1]], max = -1;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const d = (pts[i][0] - pts[j][0]) ** 2 + (pts[i][1] - pts[j][1]) ** 2;
+        if (d > max) { max = d; best = [pts[i], pts[j]]; }
+      }
+    }
+    return best;
+  }, [data]);
+
+  const concernees = useMemo(
+    () => new Set(((data && data.kpiAxe && data.kpiAxe.ids_concernees) || []).map(String)),
+    [data]
+  );
+
+  if (!data) {
+    return <div style={{ color: 'white', padding: 50, background: '#0f1115', height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>Chargement des données...</div>;
+  }
+
+  const makeLayers = (isSim, time) => {
+    const trips = isSim ? data.tF : data.tA;
+    const layers = [];
+    if (data.closure) {
+      layers.push(new GeoJsonLayer({
+        id: 'closure', data: data.closure, stroked: true, filled: false,
+        getLineColor: (f) => (isSim ? (estTransversale(f) ? [255, 90, 170, 255] : [255, 40, 40, 255]) : [255, 215, 0, 160]),
+        lineWidthUnits: 'meters',
+        getLineWidth: (f) => (isSim ? (estTransversale(f) ? 5 : 7) : 3),
+        lineWidthMinPixels: isSim ? 5 : 2,
+        parameters: { depthCompare: 'always' },
+        updateTriggers: { getLineColor: [isSim], getLineWidth: [isSim], lineWidthMinPixels: [isSim] },
+      }));
+      if (isSim) {
+        layers.push(new ScatterplotLayer({
+          id: 'closure-ends', data: extremites, getPosition: (d) => d, getFillColor: [255, 40, 40],
+          getLineColor: [255, 255, 255], stroked: true, lineWidthMinPixels: 2,
+          radiusUnits: 'pixels', getRadius: 8, parameters: { depthCompare: 'always' },
+        }));
+      }
+    }
+    layers.push(new TripsLayer({
+      id: 'cars', data: trips, getPath: (d) => d.path, getTimestamps: (d) => d.timestamps,
+      getColor: (d) => (concernees.has(d.id) ? [255, 159, 67] : [60, 210, 255]),
+      widthUnits: 'meters', getWidth: (d) => (concernees.has(d.id) ? 2.6 : 1.8), widthMinPixels: 3, rounded: true,
+      trailLength: 60, currentTime: time,
+    }));
+    return layers;
+  };
+
+  const { kA, kF, kpiAxe: axe, tirages: tir } = data;
+  const rues = effetRues(kA, kF);
+  const aTransv = data.closure && data.closure.features.some(estTransversale);
+
+  const legend = (
+    <>
+      <span><span style={{ color: '#3cd2ff' }}>●</span> Voitures</span>
+      <span><span style={{ color: '#ff9f43' }}>●</span> Voitures qui passaient par la rue ({concernees.size})</span>
+      <span><span style={{ color: '#ff2828' }}>━</span> Avenue fermée (jaune = ouverte, à gauche)</span>
+      {aTransv && <span><span style={{ color: '#ff5aaa' }}>━</span> Transversales fermées aux carrefours</span>}
+    </>
+  );
+
+  const extra = (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 12 }}>
+      {axe && (
+        <Section titre="Voitures de la rue (tirage 1)" cols={['Actuel', 'Rue fermée']}
+          note={`${axe.voitures_axe} voitures passent par la section : ${axe.deviees} déviées, ${axe.sans_itineraire} sans itinéraire possible (départ ou arrivée dans la zone fermée, donc retirées : cela explique les trajets terminés en moins). Durée comparée sur les ${axe.comparables} voitures terminées dans les deux cas.`}>
+          <Ligne label="Durée moyenne" a={axe.actuel_ref?.duree_moyenne_s} b={axe.rue_fermee?.duree_moyenne_s} unite=" s" />
+        </Section>
+      )}
+      {rues && (
+        <div style={{ background: 'rgba(10, 15, 25, 0.85)', border: '1px solid #333', borderRadius: 12, padding: 14, fontSize: 13, lineHeight: 1.6 }}>
+          <div style={{ color: '#3cd2ff', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 6 }}>Effet sur les autres rues</div>
+          <div>
+            Sur {rues.n} rues mesurées dans les deux cas :{' '}
+            <b style={{ color: rues.plus > 0 ? COLOR_BAD : '#c9d4e2' }}>{rues.plus} plus congestionnées</b>,{' '}
+            <b style={{ color: rues.moins > 0 ? COLOR_GOOD : '#c9d4e2' }}>{rues.moins} moins congestionnées</b>{' '}
+            (variation d'au moins {Math.round(rues.seuil * 100)} points).
+          </div>
+          {rues.top.length > 0 && (
+            <div style={{ color: COLOR_NEUTRAL, fontSize: 11, marginTop: 4 }}>
+              Plus fortes hausses (identifiants SUMO) : {rues.top.map((x) => `${x.rue} (${Math.round(x.avant * 100)} % → ${Math.round(x.apres * 100)} %)`).join(' ; ')}
+            </div>
+          )}
+          <div style={{ color: COLOR_NEUTRAL, fontSize: 11, marginTop: 4 }}>Indicatif : un seul tirage, congestion mesurée par minute sur 15 min.</div>
+        </div>
+      )}
+      {tir && (
+        <div style={{ background: 'rgba(10, 15, 25, 0.85)', border: '1px solid #333', borderRadius: 12, padding: 14, fontSize: 13, lineHeight: 1.6 }}>
+          <div style={{ color: '#3cd2ff', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 6 }}>Conclusion ({tir.n_tirages} tirages)</div>
+          <div>
+            Voitures de la rue : <b style={{ color: tir.ecart_moyen_axe_s > 0 ? '#ffb347' : '#4ade80' }}>{sg(tir.ecart_moyen_axe_s)} s</b>,
+            {' '}écart-type {tir.ecart_type_axe_s.toFixed(1).replace('.', ',')} s, plus lentes dans {tir.plus_lent} tirages sur {tir.n_tirages} et plus rapides dans {tir.plus_rapide}.
+          </div>
+          <div>Toutes les voitures communes : <b>{sg(tir.ecart_moyen_tous_s)} s</b>, écart-type {tir.ecart_type_tous_s.toFixed(1).replace('.', ',')} s.</div>
+          <div style={{ color: COLOR_NEUTRAL, fontSize: 11, marginTop: 6 }}>
+            Même demande dans les deux cas ; seules les voitures qui passaient par la rue sont déviées. Les chiffres du tirage 1 servent à la démo, la conclusion vient des {tir.n_tirages} tirages.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <ComparePage
+      title="Scénario : rue fermée"
+      subtitle="Rabat Hassan, Avenue Allal Ben Abdellah. Données de trafic simulées (SUMO), pas observées. Animation : tirage 1."
+      base={{ scenario: BASE, trips: data.tA, kpi: kA }}
+      sim={{ scenario: SIM, trips: data.tF, kpi: kF }}
+      buildings={data.buildings} center={center} makeLayers={makeLayers}
+      legend={legend} extra={extra} zoomLabel="🔍 Zoom sur la rue"
+    />
+  );
+}
+
+===== AppVoieReservee.jsx =====
+
+import React, { useState, useEffect, useMemo } from 'react';
+import { GeoJsonLayer } from '@deck.gl/layers';
+import { TripsLayer } from '@deck.gl/geo-layers';
+import ComparePage, { Ligne, Section, fetchJson, prepareTrips, COLOR_NEUTRAL } from './ComparePage.jsx';
+
+const BASE = { id: 'actuel_bus', label: 'Situation actuelle', hex: '#3cd2ff' };
+const SIM = { id: 'voie_reservee', label: 'Voie réservée aux bus', hex: '#4bd37b' };
+
+const TRONCONS_AXE = ['4330541#3', '4330541#7', '4330541#9', '4330541#10', '4330541#11', '4330541#12', '4330541#15', '4330541#18'];
+const DIX_TIRAGES = {
+  voituresAxe: { ecart: '+22,4 s (+7 %)', ecartType: '8,5 s', detail: 'plus lentes dans 10 tirages sur 10' },
+  bus: { ecart: '−20,8 s (−9 %)', ecartType: '10,4 s', detail: 'plus rapides dans 10 tirages sur 10' },
+};
+
+const moyenneAxe = (kpi) => {
+  if (!kpi || !kpi.congestion_par_rue) return null;
+  const vals = TRONCONS_AXE.map((id) => kpi.congestion_par_rue[id]).filter((v) => v !== undefined);
+  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+};
+
+export default function AppVoieReservee() {
+  const [data, setData] = useState(null);
+
+  useEffect(() => {
+    Promise.all([
+      fetchJson('/data/buildings.geojson', null),
+      fetchJson('/data/trajectories_actuel_bus.json', []),
+      fetchJson('/data/trajectories_voie_reservee.json', []),
+      fetchJson('/data/kpi_actuel_bus.json', null),
+      fetchJson('/data/kpi_voie_reservee.json', null),
+      fetchJson('/data/kpi_bus_actuel_bus.json', null),
+      fetchJson('/data/kpi_bus_voie_reservee.json', null),
+      fetchJson('/data/kpi_axe.json', null),
+      fetchJson('/data/axe_4330541.geojson', null),
+    ]).then(([buildings, tA, tV, kA, kV, bA, bV, kpiAxe, axe]) =>
+      setData({ buildings, tA: prepareTrips(tA), tV: prepareTrips(tV), kA, kV, bA, bV, kpiAxe, axe }));
+  }, []);
+
+  const axeFC = useMemo(() => {
+    if (!data || !data.axe) return null;
+    const pick = (kind) => ({ type: 'FeatureCollection', features: data.axe.features.filter((f) => f.properties.kind === kind) });
+    return { axe: pick('axe'), voie: pick('voie_reservee') };
+  }, [data]);
+
+  const center = useMemo(() => {
+    if (!axeFC) return null;
+    const pts = axeFC.axe.features.flatMap((f) => f.geometry.coordinates);
+    if (!pts.length) return null;
+    return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+  }, [axeFC]);
+
+  if (!data) {
+    return <div style={{ color: 'white', padding: 50, background: '#0f1115', height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>Chargement des données...</div>;
+  }
+
+  const makeLayers = (isSim, time) => {
+    const trips = isSim ? data.tV : data.tA;
+    const cars = trips.filter((t) => t.type !== 'bus');
+    const buses = trips.filter((t) => t.type === 'bus');
+    const layers = [];
+    if (axeFC) {
+      layers.push(new GeoJsonLayer({
+        id: 'axe', data: axeFC.axe, stroked: true, filled: false,
+        getLineColor: isSim ? [150, 150, 150, 200] : [255, 215, 0, 255],
+        lineWidthUnits: 'meters', getLineWidth: isSim ? 0.6 : 6, lineWidthMinPixels: isSim ? 1 : 4,
+        parameters: { depthCompare: 'always' },
+      }));
+      if (isSim) {
+        layers.push(new GeoJsonLayer({
+          id: 'voie-reservee', data: axeFC.voie, stroked: true, filled: false,
+          getLineColor: [40, 220, 120, 255], lineWidthUnits: 'meters', getLineWidth: 3, lineWidthMinPixels: 3,
+          parameters: { depthCompare: 'always' },
+        }));
+      }
+    }
+    layers.push(new TripsLayer({
+      id: 'cars', data: cars, getPath: (d) => d.path, getTimestamps: (d) => d.timestamps,
+      getColor: [60, 210, 255], widthUnits: 'meters', getWidth: 1.8, widthMinPixels: 3, rounded: true, trailLength: 60, currentTime: time,
+    }));
+    layers.push(new TripsLayer({
+      id: 'buses', data: buses, getPath: (d) => d.path, getTimestamps: (d) => d.timestamps,
+      getColor: [255, 150, 0], widthUnits: 'meters', getWidth: 2.5, widthMinPixels: 5, rounded: true, trailLength: 120, currentTime: time,
+    }));
+    return layers;
+  };
+
+  const { kA, kV, bA, bV, kpiAxe } = data;
+  const nbBusA = data.tA.filter((t) => t.type === 'bus').length;
+  const nbBusV = data.tV.filter((t) => t.type === 'bus').length;
+
+  const legend = (
+    <>
+      <span><span style={{ color: '#3cd2ff' }}>●</span> Voitures</span>
+      <span><span style={{ color: '#ff9600' }}>●</span> Bus (actuel : {nbBusA} · voie réservée : {nbBusV})</span>
+      <span><span style={{ color: '#ffd700' }}>━</span> Axe étudié (actuel)</span>
+      <span><span style={{ color: '#28dc78' }}>━</span> Voie réservée aux bus</span>
+    </>
+  );
+
+  const extra = (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 12 }}>
+      <Section titre="Axe 4330541 (tirage 1)" cols={['Actuel', 'Voie réservée']}
+        note="Congestion de l'axe : moyenne des 8 tronçons. Elle reste élevée dans les deux cas : le blocage vient surtout des feux.">
+        {kpiAxe && <Ligne label={`Voitures de l'axe (${kpiAxe.actuel_bus?.n ?? '?'})`} a={kpiAxe.actuel_bus?.duree_moyenne_s} b={kpiAxe.voie_reservee?.duree_moyenne_s} unite=" s" />}
+        <Ligne label="Congestion de l'axe" a={moyenneAxe(kA)} b={moyenneAxe(kV)} facteur={100} digits={0} unite=" %" />
+      </Section>
+      <Section titre={`Bus de l'axe (${bV?.axe_bus_termines ?? '?'}, tirage 1)`} cols={['Actuel', 'Voie réservée']}
+        note="Bus dont la ligne emprunte l'axe, comparés sur les mêmes bus dans les deux scénarios.">
+        <Ligne label="Temps de trajet moyen" a={bA?.axe_duree_moyenne_s} b={bV?.axe_duree_moyenne_s} unite=" s" />
+        <Ligne label="Attente moyenne" a={bA?.axe_attente_moyenne_s} b={bV?.axe_attente_moyenne_s} unite=" s" />
+      </Section>
+      <div style={{ background: 'rgba(10, 15, 25, 0.85)', border: '1px solid #333', borderRadius: 12, padding: 14, fontSize: 13, lineHeight: 1.6 }}>
+        <div style={{ color: '#3cd2ff', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 6 }}>Conclusion (10 tirages, ancien modèle : une seule ligne de bus)</div>
+        <div>Voitures de l'axe : <b style={{ color: '#ffb347' }}>{DIX_TIRAGES.voituresAxe.ecart}</b>, écart-type {DIX_TIRAGES.voituresAxe.ecartType}, {DIX_TIRAGES.voituresAxe.detail}.</div>
+        <div>Bus : <b style={{ color: '#4ade80' }}>{DIX_TIRAGES.bus.ecart}</b>, écart-type {DIX_TIRAGES.bus.ecartType}, {DIX_TIRAGES.bus.detail}.</div>
+        <div style={{ color: COLOR_NEUTRAL, fontSize: 11, marginTop: 6 }}>
+          Hypothèses : 1 bus toutes les 5 min, pas de priorité aux feux. Les chiffres du tirage 1 servent à la démo, les conclusions viennent des 10 tirages.
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <ComparePage
+      title="Scénario : voie réservée aux bus"
+      subtitle="Rabat Hassan, axe 4330541. Données de trafic simulées (SUMO), pas observées. Animation : tirage 1."
+      base={{ scenario: BASE, trips: data.tA, kpi: kA }}
+      sim={{ scenario: SIM, trips: data.tV, kpi: kV }}
+      buildings={data.buildings} center={center} makeLayers={makeLayers}
+      legend={legend} extra={extra} zoomLabel="🔍 Zoom sur l'axe"
+    />
+  );
+}

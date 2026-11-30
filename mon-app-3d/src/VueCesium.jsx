@@ -1,45 +1,93 @@
-import React from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useContext } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AuthContext } from './context/AuthContext';
 
-const SCENARIOS = [
-  { id: 'actuel', label: 'Situation actuelle', hex: '#3cd2ff' },
-  { id: 'pic', label: 'Pic +30 %', hex: '#ffaa28' },
-  { id: 'rue_fermee', label: 'Rue fermée', hex: '#ff4b4b' },
-  { id: 'voie_reservee', label: 'Voie réservée', hex: '#4bd37b' },
-];
+const NAVBAR_H = 96;
+
+const COULEURS = {
+  actuel: '#3cd2ff',
+  pic: '#ffaa28',
+  rue_fermee: '#ff4b4b',
+  voie_reservee: '#4bd37b',
+};
 
 export default function VueCesium() {
-  const [params, setParams] = useSearchParams();
-  const scenario = params.get('scenario') || 'actuel';
+  const [params] = useSearchParams();
+  const demande = params.get('scenario');
+  const compare = params.get('compare') === '1';
+  const scenario = COULEURS[demande] ? demande : 'actuel';
+
+  const { isDecider } = useContext(AuthContext);
+  const scenarioAffiche = isDecider ? scenario : 'actuel';
+  const couleur = COULEURS[scenarioAffiche] || COULEURS.actuel;
+
+  const navigate = useNavigate();
+
+  const handleRetour = () => {
+    if (window.history.length > 2) {
+      navigate(-1);
+    } else {
+      // Fallback avec le bon scénario et mode comparaison
+      let url = '/simulation';
+      if (scenarioAffiche === 'rue_fermee') url = '/rue-fermee';
+      else if (scenarioAffiche === 'voie_reservee') url = '/voie-reservee';
+      else if (scenarioAffiche === 'pic') url = '/simulation?scenario=pic';
+
+      const separator = url.includes('?') ? '&' : '?';
+      navigate(`${url}${separator}compare=${compare ? 1 : 0}`);
+    }
+  };
 
   return (
-    <div style={{ minHeight: '100vh', background: '#0f1115', padding: '20px 40px', color: 'white', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 28, color: '#fff' }}>Vue Réaliste (Cesium) : Rabat Hassan</h1>
-          <p style={{ margin: '5px 0 0', color: '#8a9bb0', fontSize: 14 }}>
-            Rendu 3D immersif avec bâtiments OSM et trafic CZML. Données simulées (SUMO).
-          </p>
-        </div>
-        <Link to="/" style={{ background: '#333', color: '#fff', padding: '10px 20px', textDecoration: 'none', borderRadius: 6, fontWeight: 'bold', border: '1px solid #555' }}>
-          ← Retour à la vue analytique
-        </Link>
-      </div>
+    <div style={{
+      minHeight: '100vh',
+      background: '#0f1115',
+      paddingTop: NAVBAR_H + 24,
+      paddingBottom: 24,
+      paddingLeft: 20,
+      paddingRight: 20,
+      boxSizing: 'border-box',
+    }}>
+      <div style={{ maxWidth: 1400, margin: '0 auto', width: '100%' }}>
+        <div style={{
+          position: 'relative',
+          width: '100%',
+          height: `calc(100vh - ${NAVBAR_H + 48}px)`,
+          minHeight: 420,
+          borderRadius: 12,
+          overflow: 'hidden',
+          border: `1px solid ${couleur}55`,
+          boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
+          background: '#000',
+        }}>
 
-      <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
-        {SCENARIOS.map((s) => (
-          <button key={s.id} onClick={() => setParams({ scenario: s.id })} style={{
-            background: scenario === s.id ? s.hex : 'transparent', color: scenario === s.id ? '#000' : '#fff',
-            border: `1px solid ${s.hex}`, padding: '8px 16px', borderRadius: 20, fontWeight: 'bold', cursor: 'pointer',
-          }}>{s.label}</button>
-        ))}
-      </div>
+          <div style={{ position: 'absolute', top: 8, right: 200, zIndex: 1000 }}>
+            <button
+              onClick={handleRetour}
+              style={{
+                background: 'rgba(51, 51, 51, 0.9)',
+                color: '#fff',
+                padding: '6px 16px',
+                textDecoration: 'none',
+                borderRadius: 6,
+                fontWeight: 'bold',
+                border: '1px solid #555',
+                fontSize: 13,
+                display: 'flex',
+                alignItems: 'center',
+                height: 32,
+                boxSizing: 'border-box',
+                backdropFilter: 'blur(4px)',
+                cursor: 'pointer',
+              }}
+            >
+              ← Retour
+            </button>
+          </div>
 
-      <div style={{ flex: 1, display: 'flex', justifyContent: 'center' }}>
-        <div style={{ width: '100%', maxWidth: 1200, height: 600, borderRadius: 12, overflow: 'hidden', border: '1px solid #333', background: '#000' }}>
           <iframe
-            key={scenario}
-            src={`/test_cesium_final.html?scenario=${scenario}`}
+            key={scenarioAffiche}
+            src={`/test_cesium_final.html?scenario=${scenarioAffiche}`}
             style={{ width: '100%', height: '100%', border: 'none' }}
             title="Vue Cesium 3D"
           />

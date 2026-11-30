@@ -1,23 +1,17 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useContext } from 'react';
 import DeckGL from '@deck.gl/react';
 import { GeoJsonLayer, TextLayer } from '@deck.gl/layers';
 import { TripsLayer } from '@deck.gl/geo-layers';
 import Map from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { AuthContext } from './context/AuthContext';
+import BarreScenario from './components/BarreScenario';
 
-
-const INITIAL_VIEW_STATE = {
-  longitude: -6.8416,
-  latitude: 34.0209,
-  zoom: 15.3,
-  pitch: 60,
-  bearing: 20,
-  maxPitch: 85
-};
-
+const INITIAL_VIEW_STATE = { longitude: -6.8416, latitude: 34.0209, zoom: 15.3, pitch: 60, bearing: 20, maxPitch: 85 };
 const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 const LOOP_SECONDS = 300;
+const LARGEUR_MAX = 1500;
 
 const SCENARIOS = [
   { id: 'actuel', label: 'Situation actuelle', color: [60, 210, 255], hex: '#3cd2ff', shortLabel: 'Actuel' },
@@ -115,8 +109,7 @@ function compareKpi(def, a, b) {
   return { va, vb, diff, pct, color };
 }
 
-// --- COMPOSANTS DE LA CARTE ---
-function MapPanel({ viewState, onViewStateChange, buildings, scenario, data, labels, time, height, kpiOverlay, droneButton }) {
+function MapPanel({ viewState, onViewStateChange, buildings, scenario, data, labels, time, height, kpiOverlay, droneButton, showCesium, compare }) {
   const layers = [];
 
   if (buildings) {
@@ -165,18 +158,11 @@ function MapPanel({ viewState, onViewStateChange, buildings, scenario, data, lab
 
   return (
     <div style={{
-      position: 'relative', width: '100%', height, borderRadius: 12, overflow: 'hidden',
+      position: 'relative', width: '100%', height, minHeight: 360, borderRadius: 12, overflow: 'hidden',
       border: `1px solid ${scenario.hex}55`, boxShadow: '0 10px 30px rgba(0,0,0,0.5)', background: '#000',
       transition: 'all 0.3s ease'
     }}>
-      {/* Bandeau du scénario */}
-      <div style={{
-        position: 'absolute', top: 12, right: 12, zIndex: 1000, background: 'rgba(10, 15, 25, 0.85)',
-        border: `1px solid ${scenario.hex}`, color: scenario.hex, padding: '6px 12px', borderRadius: 20,
-        fontSize: 12, fontWeight: 'bold'
-      }}>
-        {scenario.label} · données simulées (SUMO)
-      </div>
+      <BarreScenario label={scenario.label} hex={scenario.hex} scenarioId={scenario.id} showCesium={Boolean(showCesium)} compare={compare} />
 
       {kpiOverlay}
       {droneButton}
@@ -268,19 +254,36 @@ function KpiTable({ base, sim, simScenario }) {
   );
 }
 
-// --- PAGE PRINCIPALE ---
 export default function App() {
+  const { user } = useContext(AuthContext);
+  const isDecider = user?.role === 'decider';
+
+  const [params, setParams] = useSearchParams();
+  const [selected, setSelected] = useState(
+    ['actuel', 'pic'].includes(params.get('scenario')) ? params.get('scenario') : 'actuel'
+  );
+  const [compare, setCompare] = useState(params.get('compare') === '1');
+
+  // Synchroniser l'état compare avec l'URL
+  useEffect(() => {
+    const currentCompare = params.get('compare') === '1';
+    if (compare !== currentCompare) {
+      setCompare(currentCompare);
+    }
+  }, [params]);
+
   const [viewState, setViewState] = useState(INITIAL_VIEW_STATE);
   const [time, setTime] = useState(0);
   const [common, setCommon] = useState({ loaded: false, buildings: null, networkEdges: null });
   const [scenarioData, setScenarioData] = useState({});
-  const [selected, setSelected] = useState('actuel');
-  const [compare, setCompare] = useState(false);
   const [isDroneMode, setIsDroneMode] = useState(false);
   const timeRef = useRef(0);
 
-  const simId = selected !== 'actuel' ? selected : 'pic';
-  const neededIds = compare ? ['actuel', simId] : [selected];
+  const effectiveSelected = isDecider ? selected : 'actuel';
+  const effectiveCompare = isDecider ? compare : false;
+
+  const simId = effectiveSelected !== 'actuel' ? effectiveSelected : 'pic';
+  const neededIds = effectiveCompare ? ['actuel', simId] : [effectiveSelected];
 
   useEffect(() => {
     const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -294,7 +297,7 @@ export default function App() {
       if (scenarioData[id]) return;
       loadScenario(id).then((d) => setScenarioData((prev) => ({ ...prev, [id]: d })));
     });
-  }, [selected, compare]);
+  }, [effectiveSelected, effectiveCompare]);
 
   const labels = useMemo(() => {
     const out = {};
@@ -304,7 +307,6 @@ export default function App() {
     return out;
   }, [scenarioData, common.networkEdges]);
 
-  // Animation (temps)
   useEffect(() => {
     let animationFrameId;
     const animate = () => {
@@ -336,10 +338,9 @@ export default function App() {
   const ready = common.loaded && neededIds.every((id) => scenarioData[id]);
   if (!ready) return <div style={{ color: 'white', padding: 50, background: '#0f1115', height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>Chargement des données...</div>;
 
-  // Hauteur dynamique pour éviter le scroll
-  const mapHeight = compare ? 'calc(100vh - 380px)' : 'calc(100vh - 250px)';
+  const mapHeight = effectiveCompare ? 'calc(100vh - 330px)' : 'calc(100vh - 215px)';
 
-  const selectedScenario = scenarioById(selected);
+  const selectedScenario = scenarioById(effectiveSelected);
   const simScenario = scenarioById(simId);
   const baseKpi = scenarioData['actuel']?.kpi;
   const simKpi = scenarioData[simId]?.kpi;
@@ -350,76 +351,88 @@ export default function App() {
     border: `1px solid ${hex}`, padding: '8px 16px', borderRadius: 20, fontWeight: 'bold', fontSize: 13, cursor: 'pointer', transition: 'all 0.2s ease'
   });
 
+  const handleCompareChange = (newCompare) => {
+    setCompare(newCompare);
+    // Mettre à jour l'URL
+    const newParams = new URLSearchParams(params);
+    if (newCompare) {
+      newParams.set('compare', '1');
+    } else {
+      newParams.delete('compare');
+    }
+    setParams(newParams);
+  };
+
   return (
-    <div style={{ minHeight: '100vh', background: '#0f1115', padding: '10px 20px', color: 'white', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
+    <div style={{ minHeight: '100vh', background: '#0f1115', color: 'white', boxSizing: 'border-box', padding: '16px 20px 30px' }}>
 
-      {/* EN-TÊTE */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 24, color: '#fff' }}>Jumeau numérique 3D : Rabat Hassan</h1>
-          <p style={{ margin: '2px 0 0 0', color: COLOR_NEUTRAL, fontSize: 13 }}>Données de trafic simulées (SUMO).</p>
-        </div>
-        <Link to={`/cesium?scenario=${selected}`} style={{ background: '#3cd2ff', color: '#000', padding: '10px 20px', textDecoration: 'none', borderRadius: 6, fontWeight: 'bold' }}>
-          Voir la vue réaliste (Cesium)
-        </Link>
-      </div>
+      <div style={{ maxWidth: LARGEUR_MAX, width: '100%', margin: '0 auto' }}>
 
-      {/* BARRE D'OUTILS */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 12, maxWidth: 1500, width: '100%', alignSelf: 'center', background: 'rgba(255,255,255,0.02)', padding: '8px 16px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)' }}>
-        <span style={{ color: COLOR_NEUTRAL, fontSize: 13, fontWeight: 'bold', letterSpacing: 1 }}>SCÉNARIOS :</span>
-        {SCENARIOS.map((s) => {
-          const pageDediee = { rue_fermee: '/rue-fermee', voie_reservee: '/voie-reservee' }[s.id];
-          return pageDediee ? (
-            <Link key={s.id} to={pageDediee} style={{ ...chip(false, s.hex), textDecoration: 'none' }}>
-              {s.label} ↗
-            </Link>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 12, width: '100%', boxSizing: 'border-box', background: 'rgba(255,255,255,0.02)', padding: '8px 16px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)' }}>
+          <span style={{ color: COLOR_NEUTRAL, fontSize: 13, fontWeight: 'bold', letterSpacing: 1 }}>SCÉNARIOS :</span>
+
+          {isDecider ? (
+            SCENARIOS.map((s) => {
+              const pageDediee = { rue_fermee: '/rue-fermee', voie_reservee: '/voie-reservee' }[s.id];
+              return pageDediee ? (
+                <Link key={s.id} to={pageDediee} style={{ ...chip(false, s.hex), textDecoration: 'none' }}>
+                  {s.label} ↗
+                </Link>
+              ) : (
+                <button key={s.id} onClick={() => setSelected(s.id)} style={chip(selected === s.id, s.hex)}>
+                  {s.label}
+                </button>
+              );
+            })
           ) : (
-            <button key={s.id} onClick={() => setSelected(s.id)} style={chip(selected === s.id, s.hex)}>
-              {s.label}
-            </button>
-          );
-        })}
-
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
-          {compare && impactPct !== null && (
-            <span style={{ fontSize: 12, color: impactPct > 0 ? COLOR_BAD : COLOR_GOOD, background: impactPct > 0 ? 'rgba(255,75,75,0.1)' : 'rgba(75,211,123,0.1)', padding: '4px 10px', borderRadius: 20, border: `1px solid ${impactPct > 0 ? COLOR_BAD : COLOR_GOOD}44`, fontWeight: 'bold' }}>
-              Impact Temps : {impactPct > 0 ? '+' : ''}{impactPct.toFixed(1)} %
+            <span style={{ color: '#3cd2ff', padding: '8px 16px', border: '1px solid #3cd2ff', borderRadius: 20, fontWeight: 'bold', fontSize: 13 }}>
+              Situation actuelle
             </span>
           )}
-          <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', background: compare ? 'rgba(60, 210, 255, 0.15)' : 'transparent', border: `1px solid ${compare ? '#3cd2ff' : '#444'}`, padding: '4px 12px', borderRadius: 30, transition: 'all 0.3s' }}>
-            <span style={{ fontSize: 12, fontWeight: 'bold', color: compare ? '#3cd2ff' : COLOR_NEUTRAL }}>MODE COMPARAISON</span>
-            <div style={{ width: 32, height: 18, background: compare ? '#3cd2ff' : '#444', borderRadius: 20, position: 'relative', transition: 'all 0.3s' }}>
-              <div style={{ width: 14, height: 14, background: 'white', borderRadius: '50%', position: 'absolute', top: 2, left: compare ? 16 : 2, transition: 'all 0.3s' }} />
-            </div>
-            <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} style={{ display: 'none' }} />
-          </label>
-        </div>
-      </div>
 
-      {/* CARTES */}
-      <div style={{ display: 'flex', justifyContent: 'center', flex: 1, minHeight: 0 }}>
-        <div style={{ width: '100%', maxWidth: compare ? 1500 : 1200, transition: 'all 0.5s ease', display: 'flex', flexDirection: 'column' }}>
-          {compare ? (
-            <>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <MapPanel viewState={viewState} onViewStateChange={setViewState} buildings={common.buildings}
-                  scenario={scenarioById('actuel')} data={scenarioData.actuel} labels={labels.actuel} time={time} height={mapHeight}
-                  droneButton={<DroneButton onClick={handleDroneFlight} isDroneMode={isDroneMode} />} />
-                <MapPanel viewState={viewState} onViewStateChange={setViewState} buildings={common.buildings}
-                  scenario={simScenario} data={scenarioData[simId]} labels={labels[simId]} time={time} height={mapHeight}
-                  droneButton={<DroneButton onClick={handleDroneFlight} isDroneMode={isDroneMode} />} />
-              </div>
-              <div style={{ marginTop: 12, flex: '0 0 auto' }}>
-                <KpiTable base={baseKpi} sim={simKpi} simScenario={simScenario} />
-              </div>
-            </>
-          ) : (
-            <MapPanel viewState={viewState} onViewStateChange={setViewState} buildings={common.buildings}
-              scenario={selectedScenario} data={scenarioData[selected]} labels={labels[selected]} time={time} height={mapHeight}
-              kpiOverlay={<KpiOverlay kpi={scenarioData[selected] && scenarioData[selected].kpi} scenario={selectedScenario} />}
-              droneButton={<DroneButton onClick={handleDroneFlight} isDroneMode={isDroneMode} />} />
-          )}
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+            {isDecider && effectiveCompare && impactPct !== null && (
+              <span style={{ fontSize: 12, color: impactPct > 0 ? COLOR_BAD : COLOR_GOOD, background: impactPct > 0 ? 'rgba(255,75,75,0.1)' : 'rgba(75,211,123,0.1)', padding: '4px 10px', borderRadius: 20, border: `1px solid ${impactPct > 0 ? COLOR_BAD : COLOR_GOOD}44`, fontWeight: 'bold' }}>
+                Impact Temps : {impactPct > 0 ? '+' : ''}{impactPct.toFixed(1)} %
+              </span>
+            )}
+            {isDecider && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', background: compare ? 'rgba(60, 210, 255, 0.15)' : 'transparent', border: `1px solid ${compare ? '#3cd2ff' : '#444'}`, padding: '4px 12px', borderRadius: 30, transition: 'all 0.3s' }}>
+                <span style={{ fontSize: 12, fontWeight: 'bold', color: compare ? '#3cd2ff' : COLOR_NEUTRAL }}>MODE COMPARAISON</span>
+                <div style={{ width: 32, height: 18, background: compare ? '#3cd2ff' : '#444', borderRadius: 20, position: 'relative', transition: 'all 0.3s' }}>
+                  <div style={{ width: 14, height: 14, background: 'white', borderRadius: '50%', position: 'absolute', top: 2, left: compare ? 16 : 2, transition: 'all 0.3s' }} />
+                </div>
+                <input type="checkbox" checked={compare} onChange={(e) => handleCompareChange(e.target.checked)} style={{ display: 'none' }} />
+              </label>
+            )}
+          </div>
         </div>
+
+        {effectiveCompare ? (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <MapPanel viewState={viewState} onViewStateChange={setViewState} buildings={common.buildings}
+                scenario={scenarioById('actuel')} data={scenarioData.actuel} labels={labels.actuel} time={time} height={mapHeight}
+                compare={compare}
+                droneButton={<DroneButton onClick={handleDroneFlight} isDroneMode={isDroneMode} />} />
+              <MapPanel viewState={viewState} onViewStateChange={setViewState} buildings={common.buildings}
+                scenario={simScenario} data={scenarioData[simId]} labels={labels[simId]} time={time} height={mapHeight}
+                showCesium
+                compare={compare}
+                droneButton={<DroneButton onClick={handleDroneFlight} isDroneMode={isDroneMode} />} />
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <KpiTable base={baseKpi} sim={simKpi} simScenario={simScenario} />
+            </div>
+          </>
+        ) : (
+          <MapPanel viewState={viewState} onViewStateChange={setViewState} buildings={common.buildings}
+            scenario={selectedScenario} data={scenarioData[effectiveSelected]} labels={labels[effectiveSelected]} time={time} height={mapHeight}
+            showCesium
+            compare={compare}
+            kpiOverlay={<KpiOverlay kpi={scenarioData[effectiveSelected] && scenarioData[effectiveSelected].kpi} scenario={selectedScenario} />}
+            droneButton={<DroneButton onClick={handleDroneFlight} isDroneMode={isDroneMode} />} />
+        )}
       </div>
     </div>
   );

@@ -12,8 +12,6 @@ services:
     volumes:
       - ./data:/data
 
-
-  # À ajouter dans docker-compose.yml, sous "services:" (même indentation que m1, m2, viz)
   traffic:
     build:
       context: ./traffic
@@ -26,7 +24,21 @@ services:
       context: ./mon-app-3d
       dockerfile: Dockerfile
     ports:
-      - "5173:80"  # Le port 5173 de ton PC pointe vers le port 80 du conteneur
+      - "5173:80"
     volumes:
-      # On monte le dossier data à l'endroit où Nginx sert les fichiers statiques
-      - ./data:/usr/share/nginx/html/data:ro 
+      - ./data:/usr/share/nginx/html/data:ro
+
+  # --- AJOUT DU BACKEND ICI ---
+  backend:
+    build:
+      context: ./mon-backend
+      dockerfile: Dockerfile.back
+    ports:
+      - "5000:5000" # On expose le port 5000
+    volumes:
+      - ./mon-backend:/app # On monte le dossier pour le dev (hot reload)
+      - /app/node_modules # On protège les node_modules du conteneur
+    environment:
+      - PORT=5000
+      - JWT_SECRET=mon_super_secret_pour_le_projet_rabat
+      - DATABASE_URL=file:./dev.db

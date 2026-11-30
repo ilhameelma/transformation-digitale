@@ -3,7 +3,8 @@ import DeckGL from '@deck.gl/react';
 import { GeoJsonLayer } from '@deck.gl/layers';
 import Map from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Link } from 'react-router-dom';
+import ScenarioNav from './components/ScenarioNav.jsx';
+import BarreScenario from './components/BarreScenario.jsx';
 
 const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 export const COLOR_BAD = '#ff4b4b';
@@ -123,19 +124,13 @@ export function Section({ titre, note, cols = ['Actuel', 'Scénario'], children 
   );
 }
 
-function MapPanel({ viewState, onViewStateChange, layers, scenario, height, missing }) {
+function MapPanel({ viewState, onViewStateChange, layers, scenario, height, missing, cesiumId, showCesium }) {
   return (
     <div style={{
       position: 'relative', width: '100%', height, borderRadius: 12, overflow: 'hidden',
       border: `1px solid ${scenario.hex}55`, boxShadow: '0 10px 30px rgba(0,0,0,0.5)', background: '#000',
     }}>
-      <div style={{
-        position: 'absolute', top: 12, right: 12, zIndex: 1000, background: 'rgba(10, 15, 25, 0.85)',
-        border: `1px solid ${scenario.hex}`, color: scenario.hex, padding: '6px 12px', borderRadius: 20,
-        fontSize: 12, fontWeight: 'bold',
-      }}>
-        {scenario.label} · données simulées (SUMO)
-      </div>
+      <BarreScenario label={scenario.label} hex={scenario.hex} scenarioId={cesiumId} showCesium={Boolean(showCesium)} />
       {missing && (
         <div style={{ position: 'absolute', inset: 0, zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.7)', color: '#fff', textAlign: 'center', padding: 30, fontSize: 14 }}>
           Trajectoires introuvables pour « {scenario.label} ».<br />Lancez le script du scénario puis rechargez.
@@ -159,12 +154,12 @@ function MapPanel({ viewState, onViewStateChange, layers, scenario, height, miss
  * base / sim : { scenario: {id,label,hex}, trips, kpi }
  * makeLayers(isSim, time) : couches propres au scénario (rue fermée, bus, voie...)
  */
-export default function ComparePage({ title, subtitle, base, sim, buildings, center, makeLayers, legend, extra, zoomLabel = '🔍 Zoom' }) {
+export default function ComparePage({ base, sim, buildings, center, makeLayers, legend, extra, zoomLabel = '🔍 Zoom' }) {
   const [viewState, setViewState] = useState({
     longitude: center ? center[0] : -6.8416, latitude: center ? center[1] : 34.0209,
     zoom: 16.3, pitch: 60, bearing: 20, maxPitch: 85,
   });
-  const [compare, setCompare] = useState(true);
+  const [compare, setCompare] = useState(false);
   const [shown, setShown] = useState('sim');
   const [playing, setPlaying] = useState(true);
   const [time, setTime] = useState(0);
@@ -205,12 +200,13 @@ export default function ComparePage({ title, subtitle, base, sim, buildings, cen
     material: { ambient: 0.4, diffuse: 0.6, shininess: 32 },
   });
 
-  const panel = (isSim, height) => {
+  const panel = (isSim, height, showCesium) => {
     const side = isSim ? sim : base;
     return (
       <MapPanel
         viewState={viewState} onViewStateChange={setViewState} height={height}
         scenario={side.scenario} missing={side.trips.length === 0}
+        cesiumId={isSim ? sim.scenario.id : 'actuel'} showCesium={showCesium}
         layers={[buildingsLayer, ...makeLayers(isSim, time)].filter(Boolean)}
       />
     );
@@ -228,25 +224,15 @@ export default function ComparePage({ title, subtitle, base, sim, buildings, cen
 
   return (
     <div style={{ minHeight: '100vh', background: '#0f1115', padding: '10px 20px 30px', color: 'white', boxSizing: 'border-box' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 24, color: '#fff' }}>{title}</h1>
-          <p style={{ margin: '2px 0 0 0', color: COLOR_NEUTRAL, fontSize: 13 }}>{subtitle}</p>
-        </div>
-        <Link to="/" style={{ background: '#333', color: '#fff', padding: '10px 20px', textDecoration: 'none', borderRadius: 6, fontWeight: 'bold', border: '1px solid #555' }}>
-          ← Vue principale
-        </Link>
-      </div>
-
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12, maxWidth: 1500, margin: '0 auto 12px', background: 'rgba(255,255,255,0.02)', padding: '8px 16px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)' }}>
-        <span style={{ color: COLOR_NEUTRAL, fontSize: 13, fontWeight: 'bold', letterSpacing: 1 }}>SCÉNARIO :</span>
+        <ScenarioNav current={sim.scenario.id} />
         {!compare && (
           <>
-            <button onClick={() => setShown('base')} style={chip(shown === 'base', base.scenario.hex)}>{base.scenario.label}</button>
-            <button onClick={() => setShown('sim')} style={chip(shown === 'sim', sim.scenario.hex)}>{sim.scenario.label}</button>
+            <span style={{ color: COLOR_NEUTRAL, fontSize: 12, marginLeft: 8 }}>Carte :</span>
+            <button onClick={() => setShown('base')} style={chip(shown === 'base', base.scenario.hex)}>Avant</button>
+            <button onClick={() => setShown('sim')} style={chip(shown === 'sim', sim.scenario.hex)}>Après</button>
           </>
         )}
-        {compare && <span style={{ color: sim.scenario.hex, fontWeight: 'bold', fontSize: 13 }}>{sim.scenario.label}</span>}
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
           {compare && impact !== null && (
@@ -280,11 +266,11 @@ export default function ComparePage({ title, subtitle, base, sim, buildings, cen
       <div style={{ maxWidth: 1500, margin: '0 auto' }}>
         {compare ? (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            {panel(false, 480)}
-            {panel(true, 480)}
+            {panel(false, 480, false)}
+            {panel(true, 480, true)}
           </div>
         ) : (
-          panel(shown === 'sim', 520)
+          panel(shown === 'sim', 520, true)
         )}
         <div style={{ marginTop: 12 }}>
           <KpiTable base={base} sim={sim} />
