@@ -1,5 +1,5 @@
 # Sorties de SUMO (générées par docker compose up --build sim)
-.env
+
 
 # Fichiers intermédiaires de randomTrips / netconvert
 trips.trips.xml
