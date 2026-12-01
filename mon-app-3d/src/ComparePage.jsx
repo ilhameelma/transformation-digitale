@@ -154,7 +154,7 @@ function MapPanel({ viewState, onViewStateChange, layers, scenario, height, miss
  * base / sim : { scenario: {id,label,hex}, trips, kpi }
  * makeLayers(isSim, time) : couches propres au scénario (rue fermée, bus, voie...)
  */
-export default function ComparePage({ base, sim, buildings, center, makeLayers, legend, extra, zoomLabel = '🔍 Zoom' }) {
+export default function ComparePage({ title, subtitle, base, sim, buildings, center, makeLayers, legend, extra, zoomLabel = '🔍 Zoom', impactNonFiable = false }) {
   const [viewState, setViewState] = useState({
     longitude: center ? center[0] : -6.8416, latitude: center ? center[1] : 34.0209,
     zoom: 16.3, pitch: 60, bearing: 20, maxPitch: 85,
@@ -224,6 +224,15 @@ export default function ComparePage({ base, sim, buildings, center, makeLayers, 
 
   return (
     <div style={{ minHeight: '100vh', background: '#0f1115', padding: '10px 20px 30px', color: 'white', boxSizing: 'border-box' }}>
+
+      {/* Titre de la page (si fourni) */}
+      {title && (
+        <div style={{ maxWidth: 1500, margin: '0 auto 20px' }}>
+          <h1 style={{ margin: 0, fontSize: 24, color: '#fff' }}>{title}</h1>
+          {subtitle && <p style={{ margin: '5px 0 0', color: COLOR_NEUTRAL, fontSize: 14 }}>{subtitle}</p>}
+        </div>
+      )}
+
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12, maxWidth: 1500, margin: '0 auto 12px', background: 'rgba(255,255,255,0.02)', padding: '8px 16px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)' }}>
         <ScenarioNav current={sim.scenario.id} />
         {!compare && (
@@ -235,7 +244,12 @@ export default function ComparePage({ base, sim, buildings, center, makeLayers, 
         )}
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
-          {compare && impact !== null && (
+          {compare && impact !== null && impactNonFiable && (
+            <span style={{ fontSize: 12, color: '#ffb347', background: 'rgba(255,179,71,0.1)', padding: '4px 10px', borderRadius: 20, border: '1px solid #ffb34744', fontWeight: 'bold' }}>
+              Impact réseau non fiable (écart de trajets terminés supérieur à 2 %)
+            </span>
+          )}
+          {compare && impact !== null && !impactNonFiable && (
             <span style={{ fontSize: 12, color: impact > 0 ? COLOR_BAD : COLOR_GOOD, background: impact > 0 ? 'rgba(255,75,75,0.1)' : 'rgba(75,211,123,0.1)', padding: '4px 10px', borderRadius: 20, border: `1px solid ${impact > 0 ? COLOR_BAD : COLOR_GOOD}44`, fontWeight: 'bold' }}>
               Impact Temps : {impact > 0 ? '+' : ''}{impact.toFixed(1)} %
             </span>

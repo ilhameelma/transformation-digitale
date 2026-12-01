@@ -11,11 +11,16 @@ __pycache__/
 *.pyc
 .venv/
 venv/
-
+.env
 # Éditeur et système
 .vscode/
 .DS_Store
 Thumbs.db
+data/chroma/
+fcd_*.xml
+edgedata_*.xml
+tripinfo_*.xml
+docs/phrases_kpi.txt
 
 
 sim/cache/

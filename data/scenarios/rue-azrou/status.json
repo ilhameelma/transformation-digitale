@@ -1,0 +1,10 @@
+{
+  "street_id": "rue-azrou",
+  "state": "ready",
+  "step": "done",
+  "run_id": "manual__2026-11-28T21:53:54.664760+00:00",
+  "started_at": "2026-11-28T21:53:55+00:00",
+  "updated_at": "2026-11-28T21:54:04+00:00",
+  "updated_epoch": 1795902844.8995008,
+  "error": null
+}

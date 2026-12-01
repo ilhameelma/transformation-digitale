@@ -1,0 +1,80 @@
+{
+  "street_id": "rue-azrou",
+  "street_name": "Rue Azrou زنقة أزرو",
+  "scenario": "rue_fermee",
+  "donnees": "simulees (SUMO)",
+  "genere_le": "2026-11-28T21:54:03+00:00",
+  "dag_run_id": "manual__2026-11-28T21:53:54.664760+00:00",
+  "sumo_version": "1.28.0",
+  "tirage": {
+    "graine": 1,
+    "n_tirages": 1,
+    "fin_simulation_s": 900,
+    "statut": "tirage 1, indicatif"
+  },
+  "fermeture": {
+    "carrefours_fermes": true,
+    "troncons_rue": [
+      "-35160927#1",
+      "-35160927#3",
+      "35160927#0",
+      "35160927#2"
+    ],
+    "troncons_transversaux": [
+      "-114291077#1",
+      "-114291077#3",
+      "114291077#0",
+      "114291077#2"
+    ],
+    "voies_fermees": 8
+  },
+  "impact": {
+    "voitures_concernees": 22,
+    "deviees": 16,
+    "sans_itineraire": 6,
+    "comparables": 15,
+    "duree_moyenne_actuel_s": 173.7,
+    "duree_moyenne_rue_fermee_s": 217.3,
+    "ecart_s": 43.6,
+    "ids_concernees": [
+      "45",
+      "49",
+      "59",
+      "64",
+      "72",
+      "76",
+      "92",
+      "96",
+      "132",
+      "172",
+      "180",
+      "201",
+      "202",
+      "205",
+      "210",
+      "220",
+      "224",
+      "233",
+      "239",
+      "256",
+      "259",
+      "264"
+    ]
+  },
+  "validation": {
+    "positions_sur_rues_fermees": 0,
+    "trajets_termines": 289,
+    "trajets_termines_actuel": 295,
+    "alertes": [],
+    "ok": true
+  },
+  "durees_s": {
+    "prepare": 2.21,
+    "simulate": 3.26,
+    "export": 1.16
+  },
+  "reference": {
+    "trajectoires": "../../trajectories_actuel_ref.json",
+    "kpi": "../../kpi_actuel_ref.json"
+  }
+}

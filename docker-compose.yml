@@ -28,17 +28,81 @@ services:
     volumes:
       - ./data:/usr/share/nginx/html/data:ro
 
-  # --- AJOUT DU BACKEND ICI ---
   backend:
     build:
       context: ./mon-backend
       dockerfile: Dockerfile.back
     ports:
-      - "5000:5000" # On expose le port 5000
+      - "5000:5000"
     volumes:
-      - ./mon-backend:/app # On monte le dossier pour le dev (hot reload)
-      - /app/node_modules # On protège les node_modules du conteneur
+      - ./mon-backend:/app
+      - /app/node_modules
     environment:
       - PORT=5000
       - JWT_SECRET=mon_super_secret_pour_le_projet_rabat
       - DATABASE_URL=file:./dev.db
+
+  # --- Services Chatbot RAG & Airflow ---
+  chat-api:
+    build:
+      context: .
+      dockerfile: chat-api/Dockerfile
+    env_file: .env
+    environment:
+      AIRFLOW_URL: http://airflow:8080
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./docs:/app/docs
+      - hf-cache:/root/.cache/huggingface
+    profiles: [ "chat" ]
+
+  airflow-db:
+    profiles: [ "airflow" ]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD", "pg_isready", "-U", "airflow" ]
+      interval: 5s
+      retries: 10
+
+  airflow:
+    profiles: [ "airflow" ]
+    build:
+      context: ./airflow
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+    user: "${AIRFLOW_UID:-50000}:0"
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-db/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"
+      AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-dev-seulement-a-changer}
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}
+      AIRFLOW__SCHEDULER__SCHEDULER_IDLE_SLEEP_TIME: "1"
+      AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "30"
+      AIRFLOW__SCHEDULER__MIN_FILE_PROCESS_INTERVAL: "30"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/include:/opt/airflow/include
+      - ./data:/data
+      - ./sim:/sim:ro
+      - ./traffic:/traffic:ro
+      - airflow-logs:/opt/airflow/logs
+
+volumes:
+  hf-cache:
+  airflow-db:
+  airflow-logs:

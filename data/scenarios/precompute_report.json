@@ -1,0 +1,55 @@
+{
+  "dag_run_id": "manual__2026-11-28T00:55:20+00:00",
+  "rues": [
+    {
+      "street_id": "avenue-hassan-ii",
+      "state": "ready",
+      "durees_s": {
+        "prepare": 1.28,
+        "simulate": 2.2,
+        "export": 1.7
+      },
+      "duree_s": 5.96
+    },
+    {
+      "street_id": "avenue-moulay-hassan",
+      "state": "ready",
+      "durees_s": {
+        "prepare": 1.32,
+        "simulate": 2.43,
+        "export": 1.72
+      },
+      "duree_s": 6.17
+    },
+    {
+      "street_id": "avenue-allal-ben-abdellah",
+      "state": "ready",
+      "durees_s": {
+        "prepare": 0.83,
+        "simulate": 2.54,
+        "export": 0.93
+      },
+      "duree_s": 4.77
+    },
+    {
+      "street_id": "avenue-d-alger",
+      "state": "ready",
+      "durees_s": {
+        "prepare": 0.81,
+        "simulate": 2.7,
+        "export": 0.99
+      },
+      "duree_s": 4.99
+    },
+    {
+      "street_id": "avenue-annasr",
+      "state": "ready",
+      "durees_s": {
+        "prepare": 0.67,
+        "simulate": 3.37,
+        "export": 0.83
+      },
+      "duree_s": 5.27
+    }
+  ]
+}
