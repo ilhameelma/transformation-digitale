@@ -125,6 +125,7 @@ transformation-digitale/
 ## 👥 Équipe & Remerciements
 
 Projet réalisé par :
+- **Samira El YAAGOUBI**
 - **Ilhame El Mettichi**
 - **Soumya Laaouina**
 - **Maryem QORRYCH.**
