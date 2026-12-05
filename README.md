@@ -10,10 +10,6 @@
 > **Prototype de jumeau numérique permettant de tester une décision de mobilité urbaine (fermeture de rue, voie de bus, pic de trafic) avant sa mise en œuvre.**
 > Projet réalisé dans le cadre du module *Transformation Digitale* (ENSAH) - Équipe de 4 étudiants.
 
-🔗 **[Tester l'application en direct](http://localhost:5173)** *(lien local, nécessite Docker)*
-
-![Capture d'écran de l'application](lien_vers_ton_image.png) 
-*(👉 Ajoute ici une belle capture d'écran de ta carte 3D ou du Dashboard)*
 
 ---
 
@@ -131,7 +127,7 @@ transformation-digitale/
 Projet réalisé par :
 - **Ilhame El Mettichi**
 - **Soumya Laaouina**
-- **Meryem Q.**
+- **Maryem QORRYCH.**
 
 Encadré par **Hind Abida** (ENSAH).
 
