@@ -1,55 +1,55 @@
 {
-  "dag_run_id": "manual__2026-11-28T00:55:20+00:00",
+  "dag_run_id": "manual__2026-12-01T22:28:41+00:00",
   "rues": [
     {
-      "street_id": "avenue-hassan-ii",
+      "street_id": "avenue-mohamed-v",
       "state": "ready",
       "durees_s": {
-        "prepare": 1.28,
-        "simulate": 2.2,
-        "export": 1.7
+        "prepare": 14.51,
+        "simulate": 17.93,
+        "export": 11.86
       },
-      "duree_s": 5.96
+      "duree_s": 50.52
     },
     {
-      "street_id": "avenue-moulay-hassan",
+      "street_id": "avenue-moulay-ismail",
       "state": "ready",
       "durees_s": {
-        "prepare": 1.32,
-        "simulate": 2.43,
-        "export": 1.72
+        "prepare": 14.39,
+        "simulate": 23.97,
+        "export": 11.0
       },
-      "duree_s": 6.17
+      "duree_s": 52.14
     },
     {
-      "street_id": "avenue-allal-ben-abdellah",
+      "street_id": "avenue-moulay-al-hassan",
       "state": "ready",
       "durees_s": {
-        "prepare": 0.83,
-        "simulate": 2.54,
-        "export": 0.93
+        "prepare": 4.19,
+        "simulate": 16.22,
+        "export": 5.01
       },
-      "duree_s": 4.77
+      "duree_s": 27.33
     },
     {
-      "street_id": "avenue-d-alger",
+      "street_id": "avenue-chellah",
       "state": "ready",
       "durees_s": {
-        "prepare": 0.81,
-        "simulate": 2.7,
-        "export": 0.99
+        "prepare": 5.07,
+        "simulate": 15.99,
+        "export": 4.71
       },
-      "duree_s": 4.99
+      "duree_s": 27.77
     },
     {
-      "street_id": "avenue-annasr",
+      "street_id": "rue-d-annaba",
       "state": "ready",
       "durees_s": {
-        "prepare": 0.67,
-        "simulate": 3.37,
-        "export": 0.83
+        "prepare": 3.9,
+        "simulate": 11.67,
+        "export": 4.77
       },
-      "duree_s": 5.27
+      "duree_s": 21.78
     }
   ]
 }

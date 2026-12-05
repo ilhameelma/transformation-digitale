@@ -1,0 +1,71 @@
+{
+  "street_id": "avenue-moulay-slimane",
+  "street_name": "Avenue Moulay Slimane شارع مولاي سليمان",
+  "scenario": "rue_fermee",
+  "donnees": "simulees (SUMO)",
+  "genere_le": "2026-12-02T00:54:23+00:00",
+  "dag_run_id": "manual__2026-12-02T00:53:23.412311+00:00",
+  "sumo_version": "1.28.0",
+  "tirage": {
+    "graine": 1,
+    "n_tirages": 1,
+    "fin_simulation_s": 900,
+    "statut": "tirage 1, indicatif"
+  },
+  "fermeture": {
+    "carrefours_fermes": true,
+    "troncons_rue": [
+      "-741061368#0",
+      "-741061368#2",
+      "35161225#1",
+      "35161225#7",
+      "741061368#0",
+      "741061368#2"
+    ],
+    "troncons_transversaux": [
+      "-236715625#4",
+      "236715625#2",
+      "590109884#0"
+    ],
+    "voies_fermees": 12
+  },
+  "impact": {
+    "voitures_concernees": 12,
+    "deviees": 2,
+    "sans_itineraire": 10,
+    "comparables": 2,
+    "duree_moyenne_actuel_s": 83.0,
+    "duree_moyenne_rue_fermee_s": 191.0,
+    "ecart_s": 108.0,
+    "ids_concernees": [
+      "0",
+      "12",
+      "18",
+      "20",
+      "40",
+      "68",
+      "100",
+      "105",
+      "151",
+      "198",
+      "209",
+      "261"
+    ]
+  },
+  "validation": {
+    "positions_sur_rues_fermees": 0,
+    "trajets_termines": 283,
+    "trajets_termines_actuel": 295,
+    "alertes": [],
+    "ok": true
+  },
+  "durees_s": {
+    "prepare": 29.27,
+    "simulate": 8.33,
+    "export": 5.14
+  },
+  "reference": {
+    "trajectoires": "../../trajectories_actuel_ref.json",
+    "kpi": "../../kpi_actuel_ref.json"
+  }
+}

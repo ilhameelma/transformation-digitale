@@ -1,6 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useContext } from 'react';
 import { GeoJsonLayer, ScatterplotLayer } from '@deck.gl/layers';
 import { TripsLayer } from '@deck.gl/geo-layers';
+import { useSearchParams } from 'react-router-dom';
+import { ScenarioContext } from './context/ScenarioContext';
 import ComparePage, { Ligne, Section, fetchJson, prepareTrips, COLOR_NEUTRAL, COLOR_GOOD, COLOR_BAD } from './ComparePage.jsx';
 
 const BASE = { id: 'actuel_ref', label: 'Situation actuelle', hex: '#3cd2ff' };
@@ -24,22 +26,56 @@ function effetRues(kA, kF, seuil = 0.1) {
 }
 
 export default function AppRueFermee() {
+  const [params] = useSearchParams();
+  const { rueFermee } = useContext(ScenarioContext);
+
+  // Priorité : rueFermee.id (du chat) > street_id (de l'URL)
+  const streetId = rueFermee?.id || params.get('street_id') || null;
+
   const [data, setData] = useState(null);
 
   useEffect(() => {
-    Promise.all([
-      fetchJson('/data/buildings.geojson', null),
-      fetchJson('/data/trajectories_actuel_ref.json', []),
-      fetchJson('/data/trajectories_rue_fermee.json', []),
-      fetchJson('/data/kpi_actuel_ref.json', null),
-      fetchJson('/data/kpi_rue_fermee.json', null),
-      fetchJson('/data/kpi_axe_rue_fermee.json', null),
-      fetchJson('/data/tirages_rue_fermee.json', null),
-      fetchJson('/data/closure.geojson', null),
-      fetchJson('/data/rue_fermee_troncons.geojson', null),
-    ]).then(([buildings, tA, tF, kA, kF, kpiAxe, tirages, closureOsm, troncons]) =>
-      setData({ buildings, tA: prepareTrips(tA), tF: prepareTrips(tF), kA, kF, kpiAxe, tirages, closure: troncons || closureOsm }));
-  }, []);
+    const dossier = streetId ? `/data/scenarios/${streetId}` : '';
+
+    const urls = streetId
+      ? [
+        '/data/buildings.geojson',
+        `${dossier}/trajectories_rue_fermee.json`, // Trajectoires de la rue
+        '/data/trajectories_actuel_ref.json',      // Trajectoires de référence (racine)
+        `${dossier}/kpi_rue_fermee.json`,          // KPI de la rue
+        '/data/kpi_actuel_ref.json',               // KPI de référence (racine)
+        null,
+        null,
+        `${dossier}/closed_edges.geojson`,
+        `${dossier}/meta.json` // <-- AJOUT DU META JSON POUR LES IDS
+      ]
+      : [
+        '/data/buildings.geojson',
+        '/data/trajectories_actuel_ref.json',
+        '/data/trajectories_rue_fermee.json',
+        '/data/kpi_actuel_ref.json',
+        '/data/kpi_rue_fermee.json',
+        '/data/kpi_axe_rue_fermee.json',
+        '/data/tirages_rue_fermee.json',
+        '/data/closure.geojson',
+        '/data/meta.json', // Fallback
+      ];
+
+    Promise.all(urls.map((u) => u ? fetchJson(u, null) : Promise.resolve(null)))
+      .then(([buildings, tF, tA, kF, kA, kpiAxe, tirages, closureOsm, meta]) =>
+        setData({
+          buildings,
+          tA: prepareTrips(tA),
+          tF: prepareTrips(tF),
+          kA,
+          kF,
+          kpiAxe,
+          tirages,
+          closure: closureOsm,
+          meta // <-- STOCKAGE DU META
+        })
+      );
+  }, [streetId]);
 
   const center = useMemo(() => {
     if (!data || !data.closure) return null;
@@ -62,10 +98,18 @@ export default function AppRueFermee() {
     return best;
   }, [data]);
 
-  const concernees = useMemo(
-    () => new Set(((data && data.kpiAxe && data.kpiAxe.ids_concernees) || []).map(String)),
-    [data]
-  );
+  // --- CORRECTION ICI : On cherche les IDs dans meta.impact ou kpiAxe ---
+  const concernees = useMemo(() => {
+    // Priorité 1 : le champ dans kpiAxe (si le fichier existe)
+    if (data?.kpiAxe?.ids_concernees) {
+      return new Set(data.kpiAxe.ids_concernees.map(String));
+    }
+    // Priorité 2 : le champ dans meta.impact (qui existe toujours)
+    if (data?.meta?.impact?.ids_concernees) {
+      return new Set(data.meta.impact.ids_concernees.map(String));
+    }
+    return new Set();
+  }, [data]);
 
   if (!data) {
     return <div style={{ color: 'white', padding: 50, background: '#0f1115', height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>Chargement des données...</div>;
@@ -158,7 +202,7 @@ export default function AppRueFermee() {
   return (
     <ComparePage
       title="Scénario : rue fermée"
-      subtitle="Rabat Hassan, Avenue Allal Ben Abdellah. Données de trafic simulées (SUMO), pas observées. Animation : tirage 1."
+      subtitle={`Rabat Hassan, ${streetId || 'Avenue Allal Ben Abdellah'}. Données de trafic simulées (SUMO), pas observées.`}
       base={{ scenario: BASE, trips: data.tA, kpi: kA }}
       sim={{ scenario: SIM, trips: data.tF, kpi: kF }}
       buildings={data.buildings} center={center} makeLayers={makeLayers}

@@ -1,0 +1,1418 @@
+﻿
+===== mon-app-3d\src\AppRueFermee.jsx =====
+import React, { useState, useEffect, useMemo } from 'react';
+import { GeoJsonLayer, ScatterplotLayer } from '@deck.gl/layers';
+import { TripsLayer } from '@deck.gl/geo-layers';
+import ComparePage, { Ligne, Section, fetchJson, prepareTrips, COLOR_NEUTRAL, COLOR_GOOD, COLOR_BAD } from './ComparePage.jsx';
+
+const BASE = { id: 'actuel_ref', label: 'Situation actuelle', hex: '#3cd2ff' };
+const SIM = { id: 'rue_fermee', label: 'Rue fermée', hex: '#ff4b4b' };
+
+const estTransversale = (f) => !!(f.properties && f.properties.type === 'transversale');
+const avenueFeatures = (closure) => closure.features.filter((f) => !estTransversale(f));
+const sg = (x, d = 1) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(d).replace('.', ',')}`;
+
+function effetRues(kA, kF, seuil = 0.1) {
+  const a = kA && kA.congestion_par_rue;
+  const f = kF && kF.congestion_par_rue;
+  if (!a || !f) return null;
+  const diffs = Object.keys(a).filter((e) => e in f).map((e) => ({ rue: e, avant: a[e], apres: f[e], d: f[e] - a[e] }));
+  return {
+    n: diffs.length, seuil,
+    plus: diffs.filter((x) => x.d >= seuil).length,
+    moins: diffs.filter((x) => x.d <= -seuil).length,
+    top: [...diffs].sort((x, y) => y.d - x.d).slice(0, 3).filter((x) => x.d >= seuil),
+  };
+}
+
+export default function AppRueFermee() {
+  const [data, setData] = useState(null);
+
+  useEffect(() => {
+    Promise.all([
+      fetchJson('/data/buildings.geojson', null),
+      fetchJson('/data/trajectories_actuel_ref.json', []),
+      fetchJson('/data/trajectories_rue_fermee.json', []),
+      fetchJson('/data/kpi_actuel_ref.json', null),
+      fetchJson('/data/kpi_rue_fermee.json', null),
+      fetchJson('/data/kpi_axe_rue_fermee.json', null),
+      fetchJson('/data/tirages_rue_fermee.json', null),
+      fetchJson('/data/closure.geojson', null),
+      fetchJson('/data/rue_fermee_troncons.geojson', null),
+    ]).then(([buildings, tA, tF, kA, kF, kpiAxe, tirages, closureOsm, troncons]) =>
+      setData({ buildings, tA: prepareTrips(tA), tF: prepareTrips(tF), kA, kF, kpiAxe, tirages, closure: troncons || closureOsm }));
+  }, []);
+
+  const center = useMemo(() => {
+    if (!data || !data.closure) return null;
+    const pts = avenueFeatures(data.closure).flatMap((f) => f.geometry.coordinates);
+    if (!pts.length) return null;
+    return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+  }, [data]);
+
+  const extremites = useMemo(() => {
+    if (!data || !data.closure) return [];
+    const pts = avenueFeatures(data.closure).flatMap((f) => f.geometry.coordinates);
+    if (pts.length < 2) return [];
+    let best = [pts[0], pts[1]], max = -1;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const d = (pts[i][0] - pts[j][0]) ** 2 + (pts[i][1] - pts[j][1]) ** 2;
+        if (d > max) { max = d; best = [pts[i], pts[j]]; }
+      }
+    }
+    return best;
+  }, [data]);
+
+  const concernees = useMemo(
+    () => new Set(((data && data.kpiAxe && data.kpiAxe.ids_concernees) || []).map(String)),
+    [data]
+  );
+
+  if (!data) {
+    return <div style={{ color: 'white', padding: 50, background: '#0f1115', height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>Chargement des données...</div>;
+  }
+
+  const makeLayers = (isSim, time) => {
+    const trips = isSim ? data.tF : data.tA;
+    const layers = [];
+    if (data.closure) {
+      layers.push(new GeoJsonLayer({
+        id: 'closure', data: data.closure, stroked: true, filled: false,
+        getLineColor: (f) => (isSim ? (estTransversale(f) ? [255, 90, 170, 255] : [255, 40, 40, 255]) : [255, 215, 0, 160]),
+        lineWidthUnits: 'meters',
+        getLineWidth: (f) => (isSim ? (estTransversale(f) ? 5 : 7) : 3),
+        lineWidthMinPixels: isSim ? 5 : 2,
+        parameters: { depthCompare: 'always' },
+        updateTriggers: { getLineColor: [isSim], getLineWidth: [isSim], lineWidthMinPixels: [isSim] },
+      }));
+      if (isSim) {
+        layers.push(new ScatterplotLayer({
+          id: 'closure-ends', data: extremites, getPosition: (d) => d, getFillColor: [255, 40, 40],
+          getLineColor: [255, 255, 255], stroked: true, lineWidthMinPixels: 2,
+          radiusUnits: 'pixels', getRadius: 8, parameters: { depthCompare: 'always' },
+        }));
+      }
+    }
+    layers.push(new TripsLayer({
+      id: 'cars', data: trips, getPath: (d) => d.path, getTimestamps: (d) => d.timestamps,
+      getColor: (d) => (concernees.has(d.id) ? [255, 159, 67] : [60, 210, 255]),
+      widthUnits: 'meters', getWidth: (d) => (concernees.has(d.id) ? 2.6 : 1.8), widthMinPixels: 3, rounded: true,
+      trailLength: 60, currentTime: time,
+    }));
+    return layers;
+  };
+
+  const { kA, kF, kpiAxe: axe, tirages: tir } = data;
+  const rues = effetRues(kA, kF);
+  const aTransv = data.closure && data.closure.features.some(estTransversale);
+
+  const legend = (
+    <>
+      <span><span style={{ color: '#3cd2ff' }}>●</span> Voitures</span>
+      <span><span style={{ color: '#ff9f43' }}>●</span> Voitures qui passaient par la rue ({concernees.size})</span>
+      <span><span style={{ color: '#ff2828' }}>━</span> Avenue fermée (jaune = ouverte, à gauche)</span>
+      {aTransv && <span><span style={{ color: '#ff5aaa' }}>━</span> Transversales fermées aux carrefours</span>}
+    </>
+  );
+
+  const extra = (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 12 }}>
+      {axe && (
+        <Section titre="Voitures de la rue (tirage 1)" cols={['Actuel', 'Rue fermée']}
+          note={`${axe.voitures_axe} voitures passent par la section : ${axe.deviees} déviées, ${axe.sans_itineraire} sans itinéraire possible (départ ou arrivée dans la zone fermée, donc retirées : cela explique les trajets terminés en moins). Durée comparée sur les ${axe.comparables} voitures terminées dans les deux cas.`}>
+          <Ligne label="Durée moyenne" a={axe.actuel_ref?.duree_moyenne_s} b={axe.rue_fermee?.duree_moyenne_s} unite=" s" />
+        </Section>
+      )}
+      {rues && (
+        <div style={{ background: 'rgba(10, 15, 25, 0.85)', border: '1px solid #333', borderRadius: 12, padding: 14, fontSize: 13, lineHeight: 1.6 }}>
+          <div style={{ color: '#3cd2ff', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 6 }}>Effet sur les autres rues</div>
+          <div>
+            Sur {rues.n} rues mesurées dans les deux cas :{' '}
+            <b style={{ color: rues.plus > 0 ? COLOR_BAD : '#c9d4e2' }}>{rues.plus} plus congestionnées</b>,{' '}
+            <b style={{ color: rues.moins > 0 ? COLOR_GOOD : '#c9d4e2' }}>{rues.moins} moins congestionnées</b>{' '}
+            (variation d'au moins {Math.round(rues.seuil * 100)} points).
+          </div>
+          {rues.top.length > 0 && (
+            <div style={{ color: COLOR_NEUTRAL, fontSize: 11, marginTop: 4 }}>
+              Plus fortes hausses (identifiants SUMO) : {rues.top.map((x) => `${x.rue} (${Math.round(x.avant * 100)} % → ${Math.round(x.apres * 100)} %)`).join(' ; ')}
+            </div>
+          )}
+          <div style={{ color: COLOR_NEUTRAL, fontSize: 11, marginTop: 4 }}>Indicatif : un seul tirage, congestion mesurée par minute sur 15 min.</div>
+        </div>
+      )}
+      {tir && (
+        <div style={{ background: 'rgba(10, 15, 25, 0.85)', border: '1px solid #333', borderRadius: 12, padding: 14, fontSize: 13, lineHeight: 1.6 }}>
+          <div style={{ color: '#3cd2ff', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 6 }}>Conclusion ({tir.n_tirages} tirages)</div>
+          <div>
+            Voitures de la rue : <b style={{ color: tir.ecart_moyen_axe_s > 0 ? '#ffb347' : '#4ade80' }}>{sg(tir.ecart_moyen_axe_s)} s</b>,
+            {' '}écart-type {tir.ecart_type_axe_s.toFixed(1).replace('.', ',')} s, plus lentes dans {tir.plus_lent} tirages sur {tir.n_tirages} et plus rapides dans {tir.plus_rapide}.
+          </div>
+          <div>Toutes les voitures communes : <b>{sg(tir.ecart_moyen_tous_s)} s</b>, écart-type {tir.ecart_type_tous_s.toFixed(1).replace('.', ',')} s.</div>
+          <div style={{ color: COLOR_NEUTRAL, fontSize: 11, marginTop: 6 }}>
+            Même demande dans les deux cas ; seules les voitures qui passaient par la rue sont déviées. Les chiffres du tirage 1 servent à la démo, la conclusion vient des {tir.n_tirages} tirages.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <ComparePage
+      title="Scénario : rue fermée"
+      subtitle="Rabat Hassan, Avenue Allal Ben Abdellah. Données de trafic simulées (SUMO), pas observées. Animation : tirage 1."
+      base={{ scenario: BASE, trips: data.tA, kpi: kA }}
+      sim={{ scenario: SIM, trips: data.tF, kpi: kF }}
+      buildings={data.buildings} center={center} makeLayers={makeLayers}
+      legend={legend} extra={extra} zoomLabel="🔍 Zoom sur la rue"
+    />
+  );
+}
+===== mon-app-3d\src\AppChat.jsx =====
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { GeoJsonLayer, ScatterplotLayer } from '@deck.gl/layers';
+import { TripsLayer } from '@deck.gl/geo-layers';
+import { Link, useSearchParams } from 'react-router-dom';
+import ComparePage, { Section, Ligne, fetchJson, prepareTrips, COLOR_NEUTRAL, COLOR_BAD, COLOR_GOOD } from './ComparePage.jsx';
+
+// URL de l'API du chatbot (service chat-api). Peut être changée au build : VITE_API_URL=...
+const API = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+
+const BASE = { id: 'actuel_ref', label: 'Situation actuelle', hex: '#3cd2ff' };
+const SIM = { id: 'rue_fermee', label: 'Rue fermée', hex: '#ff4b4b' };
+
+const POLL_MS = 3000;                 // la vue interroge l'état toutes les 3 s
+const ATTENTE_DEMARRAGE_MS = 30000;   // "missing" toléré 30 s après le lancement (le DAG n'a pas encore écrit "running")
+const SEUIL_FIABLE_PCT = 2;           // même règle que le chatbot (règle 13)
+
+const SUGGESTIONS = [
+  "Et si l'avenue Moulay Youssef est fermée ?",
+  'Pourquoi les bus attendent autant ?',
+];
+
+// ---------- géométrie ----------
+const flatCoords = (c) => (typeof c[0] === 'number' ? [c] : c.flatMap(flatCoords));
+const pointsOf = (fc) =>
+  fc && fc.features ? fc.features.flatMap((f) => (f.geometry ? flatCoords(f.geometry.coordinates) : [])) : [];
+const estTransversale = (f) => !!(f.properties && f.properties.type === 'transversale');
+const avenueFeatures = (fc) => fc.features.filter((f) => !estTransversale(f));
+
+// ---------- état affiché à l'utilisateur ----------
+function texteEtat(rue) {
+  if (!rue) return null;
+  switch (rue.statut) {
+    case 'running':
+      return `Calcul en cours${rue.etape ? ` (étape : ${rue.etape})` : ''}. Compte environ une minute.`;
+    case 'failed':
+      return `Le calcul a échoué${rue.erreur ? ` : ${rue.erreur}` : '.'}`;
+    case 'missing':
+      return "Ce scénario n'est pas encore calculé.";
+    case 'ready':
+      return 'Scénario prêt.';
+    default:
+      return null;
+  }
+}
+
+// ---------- panneau de chat ----------
+function ChatPanel({ messages, chargement, onSend, rue, ouvert, setOuvert }) {
+  const [saisie, setSaisie] = useState('');
+  const finRef = useRef(null);
+
+  useEffect(() => {
+    if (finRef.current) finRef.current.scrollIntoView({ block: 'end' });
+  }, [messages.length, chargement, ouvert]);
+
+  const soumettre = () => {
+    if (!saisie.trim() || chargement) return;
+    onSend(saisie);
+    setSaisie('');
+  };
+
+  if (!ouvert) {
+    return (
+      <button
+        onClick={() => setOuvert(true)}
+        style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 2000, background: '#3cd2ff', color: '#000', border: 'none', borderRadius: 24, padding: '12px 20px', fontWeight: 'bold', fontSize: 14, cursor: 'pointer' }}
+      >
+        Poser une question
+      </button>
+    );
+  }
+
+  const etat = texteEtat(rue);
+  const bulle = (m) => {
+    if (m.role === 'user') return { alignSelf: 'flex-end', background: '#1b3a4b', border: '1px solid #2b5a73' };
+    if (m.role === 'erreur') return { alignSelf: 'flex-start', background: 'rgba(255,75,75,0.12)', border: `1px solid ${COLOR_BAD}` };
+    return { alignSelf: 'flex-start', background: '#161a22', border: '1px solid #333' };
+  };
+
+  return (
+    <div
+      style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 2000, width: 380, maxWidth: 'calc(100vw - 32px)', height: '70vh', maxHeight: 620, display: 'flex', flexDirection: 'column', textAlign: 'left', background: 'rgba(10, 15, 25, 0.97)', border: '1px solid #3cd2ff55', borderRadius: 14, boxShadow: '0 12px 40px rgba(0,0,0,0.6)', color: 'white' }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid #333' }}>
+        <div>
+          <div style={{ fontWeight: 'bold', fontSize: 14 }}>Assistant du jumeau numérique</div>
+          <div style={{ color: COLOR_NEUTRAL, fontSize: 11 }}>Données simulées (SUMO)</div>
+        </div>
+        <button onClick={() => setOuvert(false)} aria-label="Réduire le chat" style={{ background: 'transparent', color: COLOR_NEUTRAL, border: '1px solid #444', borderRadius: 8, padding: '4px 10px', cursor: 'pointer' }}>
+          Réduire
+        </button>
+      </div>
+
+      {etat && (
+        <div style={{ padding: '8px 14px', fontSize: 12, borderBottom: '1px solid #222', color: rue.statut === 'failed' ? COLOR_BAD : rue.statut === 'ready' ? COLOR_GOOD : '#ffb347' }}>
+          <b>{rue.street_id}</b> : {etat}
+        </div>
+      )}
+
+      <div style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {messages.length === 0 && (
+          <div style={{ color: COLOR_NEUTRAL, fontSize: 13, lineHeight: 1.5 }}>
+            Demande l'effet de la fermeture d'une rue, ou une explication sur les hypothèses et les limites.
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
+              {SUGGESTIONS.map((s) => (
+                <button key={s} onClick={() => onSend(s)} disabled={chargement}
+                  style={{ textAlign: 'left', background: '#161a22', color: '#cfd8e3', border: '1px solid #3cd2ff55', borderRadius: 10, padding: '8px 12px', cursor: 'pointer', fontSize: 13 }}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {messages.map((m, i) => (
+          <div key={i} style={{ ...bulle(m), maxWidth: '92%', borderRadius: 12, padding: '8px 12px', fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+            {m.content}
+            {m.suspects && m.suspects.length > 0 && (
+              <div style={{ marginTop: 6, fontSize: 11, color: '#ffb347' }}>
+                Attention : ces nombres ne figurent pas dans les résultats des outils : {m.suspects.join(', ')}
+              </div>
+            )}
+          </div>
+        ))}
+        {chargement && <div style={{ color: COLOR_NEUTRAL, fontSize: 12 }}>Le chatbot cherche la réponse (jusqu'à 40 s)...</div>}
+        <div ref={finRef} />
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, padding: 10, borderTop: '1px solid #333' }}>
+        <input
+          value={saisie}
+          onChange={(e) => setSaisie(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') soumettre(); }}
+          maxLength={500}
+          placeholder="Ex. : et si la rue Souika est fermée ?"
+          aria-label="Ta question"
+          style={{ flex: 1, background: '#0f1115', color: 'white', border: '1px solid #444', borderRadius: 10, padding: '8px 12px', fontSize: 13 }}
+        />
+        <button onClick={soumettre} disabled={chargement || !saisie.trim()}
+          style={{ background: chargement || !saisie.trim() ? '#2a3140' : '#3cd2ff', color: chargement || !saisie.trim() ? '#777' : '#000', border: 'none', borderRadius: 10, padding: '8px 14px', fontWeight: 'bold', cursor: 'pointer' }}>
+          Envoyer
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- page ----------
+export default function AppChat() {
+  const [messages, setMessages] = useState([]);
+  const [chargement, setChargement] = useState(false);
+  const [rue, setRue] = useState(null);       // { street_id, statut, etape, erreur, since }
+  const [base, setBase] = useState(null);     // situation actuelle, chargée une seule fois
+  const [data, setData] = useState(null);     // fichiers de la rue choisie
+  const [chatOuvert, setChatOuvert] = useState(true);
+
+  // fond sombre pleine largeur : on neutralise la règle #root de index.css (1126 px, bordures)
+  useEffect(() => {
+    const root = document.getElementById('root');
+    const avant = {
+      fond: document.body.style.background,
+      largeur: root ? root.style.width : '',
+      bord: root ? root.style.borderInline : '',
+    };
+    document.body.style.background = '#0f1115';
+    if (root) { root.style.width = '100%'; root.style.borderInline = 'none'; }
+    return () => {
+      document.body.style.background = avant.fond;
+      if (root) { root.style.width = avant.largeur; root.style.borderInline = avant.bord; }
+    };
+  }, []);
+
+  // /chat?rue=<street_id> : ouvre directement le scénario d'une rue, sans passer par le chatbot
+  const [params] = useSearchParams();
+  const rueParam = params.get('rue');
+  useEffect(() => {
+    if (!rueParam) return undefined;
+    let annule = false;
+    fetch(`${API}/scenario/${encodeURIComponent(rueParam)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => {
+        if (s && !annule) setRue({ street_id: s.street_id, statut: s.statut, etape: s.etape, erreur: s.erreur, since: Date.now() });
+      })
+      .catch(() => {});
+    return () => { annule = true; };
+  }, [rueParam]);
+
+  // situation actuelle + bâtiments : une seule fois
+  useEffect(() => {
+    Promise.all([
+      fetchJson('/data/buildings.geojson', null),
+      fetchJson('/data/trajectories_actuel_ref.json', []),
+      fetchJson('/data/kpi_actuel_ref.json', null),
+    ]).then(([buildings, tA, kA]) => setBase({ buildings, tA: prepareTrips(tA), kA }));
+  }, []);
+
+  // envoi d'une question au chatbot
+  const envoyer = async (texte) => {
+    const q = texte.trim().slice(0, 500);
+    if (!q || chargement) return;
+    const historique = messages
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }));
+    while (historique.length && historique[0].role !== 'user') historique.shift();
+
+    setMessages((m) => [...m, { role: 'user', content: q }]);
+    setChargement(true);
+    try {
+      const r = await fetch(`${API}/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: q, historique }),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 503) throw new Error(typeof d.detail === 'string' ? d.detail : 'Le modèle de langage est indisponible.');
+        if (r.status === 422) throw new Error('Question refusée (vide ou trop longue).');
+        throw new Error(`Erreur ${r.status} de l'API.`);
+      }
+      const d = await r.json();
+      setMessages((m) => [...m, { role: 'assistant', content: d.reponse, suspects: d.suspects || [] }]);
+      if (d.street_id) {
+        setRue((cur) =>
+          cur && cur.street_id === d.street_id && cur.statut === d.statut
+            ? cur
+            : { street_id: d.street_id, statut: d.statut, since: Date.now() });
+      }
+    } catch (e) {
+      const msg = e.message === 'Failed to fetch'
+        ? "API injoignable. Vérifie que le service chat-api tourne sur le port 8000."
+        : e.message;
+      setMessages((m) => [...m, { role: 'erreur', content: msg }]);
+    } finally {
+      setChargement(false);
+    }
+  };
+
+  // suivi de l'état toutes les 3 s tant que le calcul est en cours
+  const rueId = rue && rue.street_id;
+  const rueStatut = rue && rue.statut;
+  const rueSince = rue && rue.since;
+  useEffect(() => {
+    if (!rueId || rueStatut !== 'running') return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const r = await fetch(`${API}/scenario/${encodeURIComponent(rueId)}`);
+        if (!r.ok) return;
+        const s = await r.json();
+        setRue((cur) => {
+          if (!cur || cur.street_id !== rueId) return cur;
+          // juste après le lancement, l'état peut rester "missing" 1 à 2 s : on attend
+          if (s.statut === 'missing') {
+            return Date.now() - rueSince > ATTENTE_DEMARRAGE_MS
+              ? { ...cur, statut: 'failed', erreur: "le calcul n'a pas démarré (Airflow est-il lancé ?)" }
+              : cur;
+          }
+          return { ...cur, statut: s.statut, etape: s.etape, erreur: s.erreur };
+        });
+      } catch {
+        /* réseau coupé un instant : on réessaie au prochain tour */
+      }
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [rueId, rueStatut, rueSince]);
+
+  // chargement des fichiers de la rue quand elle est prête
+  useEffect(() => {
+    if (!rueId || rueStatut !== 'ready') return undefined;
+    let annule = false;
+    const dossier = `/data/scenarios/${rueId}`;
+    const v = `?t=${Date.now()}`;   // évite un fichier mis en cache après un recalcul
+    Promise.all([
+      fetchJson(`${dossier}/trajectories_rue_fermee.json${v}`, []),
+      fetchJson(`${dossier}/kpi_rue_fermee.json${v}`, null),
+      fetchJson(`${dossier}/closed_edges.geojson${v}`, null),
+      fetchJson(`${dossier}/meta.json${v}`, null),
+    ]).then(([tF, kF, closure, meta]) => {
+      if (!annule) setData({ street_id: rueId, tF: prepareTrips(tF), kF, closure, meta });
+    });
+    return () => { annule = true; };
+  }, [rueId, rueStatut]);
+
+  const pret = !!(base && data && rue && data.street_id === rue.street_id);
+
+  // calculs dérivés (hooks avant tout return)
+  const closure = pret ? data.closure : null;
+  const center = useMemo(() => {
+    const pts = pointsOf(closure && { features: avenueFeatures(closure) });
+    if (!pts.length) return null;
+    return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+  }, [closure]);
+
+  const extremites = useMemo(() => {
+    const pts = pointsOf(closure && { features: avenueFeatures(closure) });
+    if (pts.length < 2) return [];
+    let best = [pts[0], pts[1]];
+    let max = -1;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const d = (pts[i][0] - pts[j][0]) ** 2 + (pts[i][1] - pts[j][1]) ** 2;
+        if (d > max) { max = d; best = [pts[i], pts[j]]; }
+      }
+    }
+    return best;
+  }, [closure]);
+
+  const concernees = useMemo(
+    () => new Set(((pret && data.meta && data.meta.impact && data.meta.impact.ids_concernees) || []).map(String)),
+    [pret, data]
+  );
+
+  const chat = (
+    <ChatPanel messages={messages} chargement={chargement} onSend={envoyer} rue={rue}
+      ouvert={chatOuvert} setOuvert={setChatOuvert} />
+  );
+
+  // ---------- écran d'accueil (aucune rue prête) ----------
+  if (!pret) {
+    const etat = texteEtat(rue);
+    return (
+      <div style={{ minHeight: '100vh', background: '#0f1115', color: 'white', padding: '30px 40px', boxSizing: 'border-box', textAlign: 'left' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h1 style={{ margin: 0, fontSize: 26, color: '#fff' }}>Jumeau numérique : et si on fermait cette rue ?</h1>
+          <Link to="/" style={{ background: '#333', color: '#fff', padding: '10px 20px', textDecoration: 'none', borderRadius: 6, fontWeight: 'bold', border: '1px solid #555' }}>
+            ← Vue principale
+          </Link>
+        </div>
+        <p style={{ color: COLOR_NEUTRAL, fontSize: 14, maxWidth: 640, lineHeight: 1.6 }}>
+          Écris le nom d'une rue dans le chat. Si son scénario existe déjà, la comparaison s'affiche ici. Sinon, le calcul est lancé et la page se met à jour toute seule. Données de trafic simulées (SUMO), pas observées.
+        </p>
+        {!base && <p style={{ color: COLOR_NEUTRAL }}>Chargement de la situation actuelle...</p>}
+        {etat && rue.statut !== 'ready' && (
+          <p style={{ fontSize: 15, color: rue.statut === 'failed' ? COLOR_BAD : '#ffb347' }}>
+            <b>{rue.street_id}</b> : {etat}
+          </p>
+        )}
+        {rue && rue.statut === 'ready' && <p style={{ color: COLOR_GOOD }}>Chargement des fichiers de {rue.street_id}...</p>}
+        {chat}
+      </div>
+    );
+  }
+
+  // ---------- comparaison ----------
+  const { kA, tA, buildings } = base;
+  const { kF, tF, meta } = data;
+  const impact = (meta && meta.impact) || null;
+  const nomRue = (meta && meta.street_name) || data.street_id;
+
+  const ecartTrajets = kA && kF && kA.trajets_termines
+    ? (100 * Math.abs(kA.trajets_termines - kF.trajets_termines)) / kA.trajets_termines
+    : null;
+  const fiable = ecartTrajets !== null && ecartTrajets <= SEUIL_FIABLE_PCT;
+  const aTransv = closure && closure.features.some(estTransversale);
+
+  const makeLayers = (isSim, time) => {
+    const layers = [];
+    if (closure) {
+      layers.push(new GeoJsonLayer({
+        id: 'closure', data: closure, stroked: true, filled: false,
+        getLineColor: (f) => (isSim ? (estTransversale(f) ? [255, 90, 170, 255] : [255, 40, 40, 255]) : [255, 215, 0, 160]),
+        lineWidthUnits: 'meters',
+        getLineWidth: (f) => (isSim ? (estTransversale(f) ? 5 : 7) : 3),
+        lineWidthMinPixels: isSim ? 5 : 2,
+        parameters: { depthCompare: 'always' },
+        updateTriggers: { getLineColor: [isSim], getLineWidth: [isSim], lineWidthMinPixels: [isSim] },
+      }));
+      if (isSim) {
+        layers.push(new ScatterplotLayer({
+          id: 'closure-ends', data: extremites, getPosition: (d) => d, getFillColor: [255, 40, 40],
+          getLineColor: [255, 255, 255], stroked: true, lineWidthMinPixels: 2,
+          radiusUnits: 'pixels', getRadius: 8, parameters: { depthCompare: 'always' },
+        }));
+      }
+    }
+    layers.push(new TripsLayer({
+      id: 'cars', data: isSim ? tF : tA, getPath: (d) => d.path, getTimestamps: (d) => d.timestamps,
+      getColor: (d) => (concernees.has(d.id) ? [255, 159, 67] : [60, 210, 255]),
+      widthUnits: 'meters', getWidth: (d) => (concernees.has(d.id) ? 2.6 : 1.8), widthMinPixels: 3, rounded: true,
+      trailLength: 60, currentTime: time,
+    }));
+    return layers;
+  };
+
+  const legend = (
+    <>
+      <span><span style={{ color: '#3cd2ff' }}>●</span> Voitures</span>
+      <span><span style={{ color: '#ff9f43' }}>●</span> Voitures qui passaient par la rue ({concernees.size})</span>
+      <span><span style={{ color: '#ff2828' }}>━</span> Rue fermée (jaune = ouverte, à gauche)</span>
+      {aTransv && <span><span style={{ color: '#ff5aaa' }}>━</span> Transversales fermées aux carrefours</span>}
+    </>
+  );
+
+  const carte = { background: 'rgba(10, 15, 25, 0.85)', border: '1px solid #333', borderRadius: 12, padding: 14, fontSize: 13, lineHeight: 1.6 };
+  const extra = (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 12 }}>
+      {impact && (
+        <Section titre="Voitures de la rue (tirage 1)" cols={['Actuel', 'Rue fermée']}
+          note={`${impact.voitures_concernees} voitures passent par la rue : ${impact.deviees} déviées, ${impact.sans_itineraire} sans itinéraire possible (retirées de la comparaison). Durée comparée sur les ${impact.comparables} voitures terminées dans les deux cas.`}>
+          <Ligne label="Durée moyenne" a={impact.duree_moyenne_actuel_s} b={impact.duree_moyenne_rue_fermee_s} unite=" s" />
+        </Section>
+      )}
+      <div style={carte}>
+        <div style={{ color: '#3cd2ff', fontSize: 11, textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 6 }}>Fiabilité</div>
+        <div>
+          Résultat indicatif : un seul tirage (graine 1).
+        </div>
+        {ecartTrajets !== null && (
+          <div style={{ color: fiable ? COLOR_GOOD : '#ffb347', marginTop: 4 }}>
+            Trajets terminés : {kF.trajets_termines} contre {kA.trajets_termines} ({ecartTrajets.toFixed(1).replace('.', ',')} % d'écart).{' '}
+            {fiable
+              ? 'Écart sous 2 % : la comparaison sur le réseau entier est possible.'
+              : "Écart de plus de 2 % : ne tire aucune conclusion sur le réseau entier (tableau et « Impact Temps » ci-dessus). Les voitures sans itinéraire sont retirées, ce qui crée un biais."}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const largeEcran = typeof window !== 'undefined' && window.innerWidth >= 1100;
+  return (
+    <>
+      <div style={{ paddingRight: chatOuvert && largeEcran ? 400 : 0, transition: 'padding 0.2s' }}>
+      <ComparePage
+        key={data.street_id}
+        title="Scénario : rue fermée"
+        subtitle={`${nomRue}. Données de trafic simulées (SUMO), pas observées. Animation : tirage 1.`}
+        base={{ scenario: BASE, trips: tA, kpi: kA }}
+        sim={{ scenario: { ...SIM, label: `Rue fermée : ${nomRue}` }, trips: tF, kpi: kF }}
+        buildings={buildings} center={center} makeLayers={makeLayers}
+        legend={legend} extra={extra} zoomLabel="🔍 Zoom sur la rue"
+        impactNonFiable={ecartTrajets !== null && !fiable}
+      />
+      </div>
+      {chat}
+    </>
+  );
+}
+===== mon-app-3d\src\components\Layout.jsx =====
+import React, { useContext } from 'react';
+import { Outlet } from 'react-router-dom';
+import Navbar from './Navbar';
+import Footer from './Footer';
+import ChatWidget from './ChatWidget';
+import { AuthContext } from '../context/AuthContext';
+import { C } from '../theme';
+
+export default function Layout() {
+    const { isDecider } = useContext(AuthContext);
+
+    return (
+        <div style={{
+            background: C.bg,
+            minHeight: '100vh',
+            color: C.text,
+            fontFamily: 'system-ui, "Segoe UI", sans-serif',
+            width: '100%',
+            margin: 0,
+            padding: 0,
+            display: 'flex',
+            flexDirection: 'column'
+        }}>
+            <Navbar />
+
+            {/* Le contenu principal prend tout l'espace disponible */}
+            <div style={{ flex: 1 }}>
+                <Outlet />
+            </div>
+
+            <Footer />
+
+            {/* Chatbot flottant : visible UNIQUEMENT pour les décideurs */}
+            {isDecider && <ChatWidget />}
+        </div>
+    );
+}
+===== mon-app-3d\src\components\BarreScenario.jsx =====
+import { Link } from 'react-router-dom';
+
+export default function BarreScenario({ label, hex, scenarioId, showCesium = true, compare = false }) {
+    const base = {
+        height: 34, boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center',
+        whiteSpace: 'nowrap', padding: '0 14px', borderRadius: 20, fontSize: 12, fontWeight: 'bold',
+        background: 'rgba(10, 15, 25, 0.85)', border: `1px solid ${hex}`, backdropFilter: 'blur(4px)',
+        pointerEvents: 'auto'
+    };
+    return (
+        <div style={{
+            position: 'absolute', top: 12, left: 12, right: 12, zIndex: 1000,
+            display: 'flex', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', gap: 10,
+            pointerEvents: 'none'
+        }}>
+            <div style={{ ...base, color: hex }}>{label} · données simulées (SUMO)</div>
+            {showCesium && (
+                <Link
+                    to={`/cesium?scenario=${scenarioId}&compare=${compare ? 1 : 0}`}
+                    style={{ ...base, color: '#fff', textDecoration: 'none' }}
+                >
+                    Voir la vue réaliste  ↗
+                </Link>
+            )}
+        </div>
+    );
+}
+===== mon-app-3d\nginx.conf =====
+server {
+    listen 80;
+    server_name localhost;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # Optionnel : pour servir les données correctement
+    location /data/ {
+        alias /usr/share/nginx/html/data/;
+    }
+}
+===== chat-api\app.py =====
+"""API du chatbot : POST /chat, GET /scenario/{street_id}, GET /health."""
+import os
+import sys
+
+sys.path.insert(0, "chat-api")
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from openai import APITimeoutError, AuthenticationError, NotFoundError, RateLimitError
+from pydantic import BaseModel, Field
+
+import outils_scenario as scen
+from chatbot import repondre
+
+app = FastAPI(title="Jumeau numérique : chatbot")
+
+# la vue 3D (React, Vite ou Nginx) appelle l'API depuis le navigateur
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv("CORS_ORIGINS",
+                            "http://localhost:5173,http://localhost:5174").split(","),
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
+
+class Message(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")   # jamais "system" ni "tool"
+    content: str = Field(max_length=2000)
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    historique: list[Message] = []
+
+
+def _message_llm(e):
+    if isinstance(e, RateLimitError):
+        return "Quota du modèle atteint (429). Change OPENAI_MODEL dans .env ou réessaie plus tard."
+    if isinstance(e, APITimeoutError):
+        return "Le modèle n'a pas répondu à temps. Réessaie."
+    if isinstance(e, AuthenticationError):
+        return "Clé API refusée (401). Vérifie OPENAI_API_KEY dans .env."
+    if isinstance(e, NotFoundError):
+        return "Modèle introuvable (404). Vérifie OPENAI_MODEL dans .env."
+    return "Le modèle de langage n'est pas disponible. Réessaie plus tard."
+
+
+@app.get("/health")
+def health():
+    return {"statut": "ok"}
+
+
+@app.get("/scenario/{street_id}")
+def scenario(street_id: str):
+    """État d'une rue, sans LLM : la vue 3D l'interroge toutes les 3 s."""
+    res = scen.get_scenario(street_id)
+    if res["statut"] == "rue_inconnue":
+        raise HTTPException(status_code=404, detail="rue inconnue")
+    return res
+
+
+@app.post("/chat")
+def chat(req: ChatRequest):
+    historique = [m.model_dump() for m in req.historique[-6:]]
+    try:
+        return repondre(req.question, historique)
+    except Exception as e:
+        corps = getattr(getattr(e, "response", None), "text", None)
+        print("ERREUR /chat :", type(e).__name__, (corps or str(e))[:600])
+        raise HTTPException(status_code=503, detail=_message_llm(e))
+===== chat-api\outils_scenario.py =====
+"""get_scenario et get_kpi : lecture de fichiers, sans LLM."""
+import json
+import re
+import time
+from pathlib import Path
+import os
+
+import httpx
+from dotenv import load_dotenv
+
+load_dotenv()
+AIRFLOW_URL = os.getenv("AIRFLOW_URL", "http://localhost:8080")
+DATA = Path("data")
+INDEX = DATA / "street_index.json"
+SCEN = DATA / "scenarios"
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+PERIME_S = 1800  # un "running" plus vieux que ça = échec (à aligner avec C.LOCK_TTL_S)
+
+
+def _json(p: Path):
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def _rue_valide(street_id: str) -> bool:
+    """Liste blanche : slug correct ET présent dans l'index."""
+    return bool(SLUG.match(street_id or "")) and street_id in _json(INDEX)["streets"]
+
+
+def get_scenario(street_id: str) -> dict:
+    if not _rue_valide(street_id):
+        return {"statut": "rue_inconnue", "street_id": street_id}
+    dossier = SCEN / street_id
+    if (dossier / "meta.json").exists():
+        return {"statut": "ready", "street_id": street_id}
+    f = dossier / "status.json"
+    if f.exists():
+        st = _json(f)
+        if st.get("state") == "running":
+            if time.time() - st.get("updated_epoch", 0) > PERIME_S:
+                return {"statut": "failed", "street_id": street_id,
+                        "erreur": "calcul interrompu (état périmé)"}
+            return {"statut": "running", "street_id": street_id,
+                    "etape": st.get("step")}
+        if st.get("state") == "failed":
+            return {"statut": "failed", "street_id": street_id,
+                    "erreur": st.get("error")}
+    return {"statut": "missing", "street_id": street_id}
+
+
+EXCLUS = {"actuel", "actuel_old"}   # ne correspondent à aucune simulation du dossier
+AVERTISSEMENTS = {
+    "pic": "Référence absente (kpi_actuel_500.json pas encore simulé) : aucune comparaison possible.",
+}
+
+
+def get_kpi(street_id: str = None, scenario: str = None) -> dict:
+    # cas 1 : rue fermée à la demande
+    if street_id:
+        if get_scenario(street_id)["statut"] != "ready":
+            return {"statut": "non_pret", "street_id": street_id}
+        dossier = SCEN / street_id
+        kpi = _json(dossier / "kpi_rue_fermee.json")
+        kpi.pop("congestion_par_rue", None)   # trop long pour le LLM
+        meta = _json(dossier / "meta.json")
+
+        impact = dict(meta.get("impact") or {})
+        impact.pop("ids_concernees", None)    # inutile pour le LLM
+
+        val = dict(meta.get("validation") or {})
+        a, b = val.get("trajets_termines"), val.get("trajets_termines_actuel")
+        if a and b:
+            ecart = round(100 * abs(a - b) / b, 1)
+            val["ecart_trajets_termines_pct"] = ecart
+            val["comparaison_reseau_fiable"] = ecart <= 2
+
+        return {"statut": "ok", "source": f"data/scenarios/{street_id}/",
+                "kpi": kpi, "impact": impact, "validation": val,
+                "tirage": meta.get("tirage")}
+    # cas 2 : scénario global (actuel_ref, pic, ...)
+    if scenario:
+        dispo = {p.stem[4:] for p in DATA.glob("kpi_*.json")} - EXCLUS
+        if scenario not in dispo:
+            return {"statut": "inconnu", "scenarios_disponibles": sorted(dispo)}
+        kpi = _json(DATA / f"kpi_{scenario}.json")
+        kpi.pop("congestion_par_rue", None)
+        res = {"statut": "ok", "source": f"data/kpi_{scenario}.json", "kpi": kpi}
+        if scenario in AVERTISSEMENTS:
+            res["avertissement"] = AVERTISSEMENTS[scenario]
+        return res
+    return {"statut": "erreur", "message": "Donner street_id ou scenario."}
+def trigger_simulation(street_id: str) -> dict:
+    """Déclenche le DAG closed_street. Jamais de force=True depuis le chatbot."""
+    if not _rue_valide(street_id):                       # liste blanche
+        return {"statut": "rue_inconnue", "street_id": street_id}
+
+    etat = get_scenario(street_id)["statut"]
+    if etat == "ready":
+        return {"statut": "deja_pret", "street_id": street_id}
+    if etat == "running":
+        return {"statut": "deja_en_cours", "street_id": street_id}
+
+    user = os.getenv("AIRFLOW_ADMIN_USER")
+    pwd = os.getenv("AIRFLOW_ADMIN_PASSWORD")
+    if not user or not pwd:
+        return {"statut": "erreur", "message": "Identifiants Airflow absents du .env."}
+
+    try:
+        r = httpx.post(
+            f"{AIRFLOW_URL}/api/v1/dags/closed_street/dagRuns",
+            json={"conf": {"street_id": street_id, "force": False}},
+            auth=(user, pwd),
+            timeout=10,
+        )
+    except httpx.HTTPError:
+        return {"statut": "airflow_indisponible"}
+
+    if r.status_code == 200:
+        return {"statut": "lance", "street_id": street_id,
+                "dag_run_id": r.json().get("dag_run_id")}
+    return {"statut": "erreur", "http": r.status_code, "detail": r.text[:200]}
+===== airflow\include\jumeau\scenario.py =====
+"""Scénario « rue fermée » pour une rue donnée : prepare -> simulate -> export -> publish.
+
+Généralise sim/senario_rue_fermee/ (écrit pour une seule rue, Avenue Allal Ben Abdellah) à n'importe quelle
+rue de data/street_index.json. Même méthode, mêmes paramètres :
+  - le réseau de référence et la demande de référence (300 véhicules) ne sont jamais modifiés ;
+  - on interdit toutes les voies des tronçons fermés (disallow="all") ;
+  - seules les voitures dont l'itinéraire passait par la rue sont re-routées (duarouter) ;
+  - un seul tirage, graine fixe : même graine et même durée que la situation actuelle de référence ;
+  - la situation actuelle n'est jamais recalculée : on compare à data/tripinfo_actuel_ref.xml.
+
+Sorties dans data/scenarios/<street_id>/ (cache : si elles existent, rien n'est recalculé) :
+  meta.json, trajectories_rue_fermee.json, kpi_rue_fermee.json, closed_edges.geojson, status.json
+
+Chaque étape lit et écrit des fichiers dans un dossier de travail `.staging-<run>` ; seule `publish` touche
+aux fichiers visibles par la vue 3D. Les valeurs échangées entre étapes (`ctx`) sont de petits dictionnaires.
+"""
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from collections import defaultdict
+from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
+
+from . import config as C
+from .street_index import StreetError, get_street, is_valid_id
+
+SKIP_CACHE = "cache"        # scénario déjà prêt
+SKIP_BUSY = "en_cours"      # un autre run calcule déjà cette rue
+
+
+# ------------------------------------------------------------------------------------------------ fichiers
+def _now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _safe_run_id(run_id):
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(run_id))[:80] or "run"
+
+
+def _write_json(path, obj, compact=False):
+    """Écriture atomique : la vue 3D ne lit jamais un fichier à moitié écrit."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":") if compact else None,
+                              indent=None if compact else 2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def scenario_dir(street_id):
+    if not is_valid_id(street_id):
+        raise StreetError("street_id invalide")
+    return C.SCENARIOS / street_id
+
+
+def is_ready(street_id):
+    d = scenario_dir(street_id)
+    return all((d / f).is_file() for f in C.FILES)
+
+
+def read_status(street_id):
+    """État d'une rue, pour get_scenario et pour la vue 3D : ready, running, failed ou missing."""
+    d = scenario_dir(street_id)
+    st = {}
+    f = d / "status.json"
+    if f.is_file():
+        try:
+            st = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            st = {}
+    if is_ready(street_id):
+        return {**st, "street_id": street_id, "state": "ready", "step": "done", "error": None}
+    if st.get("state") == "running" and time.time() - st.get("updated_epoch", 0) > C.LOCK_TTL_S:
+        return {**st, "state": "failed", "error": "calcul interrompu (état périmé)"}
+    if st.get("state") in ("running", "failed"):
+        return st
+    return {"street_id": street_id, "state": "missing"}
+
+
+def _set_status(street_id, run_id, state, step, error=None):
+    sdir = scenario_dir(street_id)
+    f = sdir / "status.json"
+    old = {}
+    if f.is_file():
+        try:
+            old = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            pass
+    started = old.get("started_at") if old.get("run_id") == run_id else None
+    _write_json(f, {"street_id": street_id, "state": state, "step": step, "run_id": run_id,
+                    "started_at": started or _now(), "updated_at": _now(), "updated_epoch": time.time(),
+                    "error": error})
+    lock = sdir / ".lock"
+    if lock.exists():
+        os.utime(lock)       # le verrou reste « frais » tant que le calcul avance
+
+
+# ------------------------------------------------------------------------------------------------- verrou
+def _acquire_lock(sdir, run_id):
+    """Un seul calcul à la fois par rue. Reprise possible par le même run (nouvelle tentative)."""
+    lock = sdir / ".lock"
+    for _ in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                holder = json.loads(lock.read_text(encoding="utf-8") or "{}")
+                age = time.time() - lock.stat().st_mtime
+            except FileNotFoundError:
+                continue            # libéré entre-temps : on réessaie
+            except ValueError:
+                holder, age = {}, 0     # en cours d'écriture par un autre : on le considère occupé
+            if holder.get("run_id") == run_id:
+                return True
+            if age > C.LOCK_TTL_S:
+                lock.unlink(missing_ok=True)    # verrou abandonné
+                continue
+            return False
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"run_id": run_id, "epoch": time.time()}, fh)
+        return True
+    return False
+
+
+def _release_lock(sdir, run_id):
+    lock = sdir / ".lock"
+    try:
+        if json.loads(lock.read_text(encoding="utf-8")).get("run_id") == run_id:
+            lock.unlink(missing_ok=True)
+    except (FileNotFoundError, ValueError):
+        pass
+
+
+# ------------------------------------------------------------------------------------------------- réseau
+def _edge_nodes():
+    """{rue SUMO: (noeud de départ, noeud d'arrivée)}, voies internes des carrefours exclues."""
+    info = {}
+    for _, el in ET.iterparse(C.NET_REF, events=("end",)):
+        if el.tag == "edge":
+            if el.get("function") != "internal" and el.get("from"):
+                info[el.get("id")] = (el.get("from"), el.get("to"))
+            el.clear()
+    return info
+
+
+def compute_closure(street_edges, close_crossings=None):
+    """(tronçons de la rue, rues transversales fermées avec eux).
+
+    Même règle que sim/senario_rue_fermee/common.py : les rues qui entrent ou sortent d'un carrefour
+    situé entre deux tronçons fermés sont fermées aussi (FERMER_CARREFOURS=0 pour les laisser ouvertes).
+    Un carrefour est « intérieur » si la rue le traverse, pas si elle y fait seulement demi-tour (extrémité
+    d'une rue à double sens).
+    """
+    close_crossings = C.FERMER_CARREFOURS if close_crossings is None else close_crossings
+    info = _edge_nodes()
+    street = set(street_edges)
+    missing = street - set(info)
+    if missing:
+        raise StreetError(f"tronçons absents du réseau : {sorted(missing)[:5]}")
+    transv = set()
+    if close_crossings:
+        starts, ends = defaultdict(list), defaultdict(list)
+        for e in street:
+            a, b = info[e]
+            starts[a].append(e)
+            ends[b].append(e)
+        interior = {n for n, outs in starts.items() for o in outs for i in ends.get(n, ())
+                    if info[o][1] != info[i][0]}
+        transv = {e for e, (a, b) in info.items() if e not in street and (a in interior or b in interior)}
+    return sorted(street), sorted(transv)
+
+
+_LANE = re.compile(r'<lane id="(.+?)_\d+"[^>]*>')
+
+
+def _write_closed_net(closed, out):
+    """Copie du réseau où toutes les voies des tronçons fermés sont interdites. Retourne le nombre de voies."""
+    closed, found, voies = set(closed), set(), 0
+
+    def patch(m):
+        nonlocal voies
+        if m.group(1) not in closed:
+            return m.group(0)
+        found.add(m.group(1))
+        voies += 1
+        tag = re.sub(r'\s(allow|disallow)="[^"]*"', "", m.group(0))
+        return tag.replace("<lane", '<lane disallow="all"', 1)
+
+    text = _LANE.sub(patch, C.NET_REF.read_text(encoding="utf-8"))
+    if closed - found:
+        raise StreetError(f"tronçons sans voie dans le réseau : {sorted(closed - found)[:5]}")
+    out.write_text(text, encoding="utf-8")
+    return voies
+
+
+# ------------------------------------------------------------------------------------------------- SUMO
+@lru_cache(maxsize=1)
+def sumo_version():
+    r = subprocess.run(["sumo", "--version"], capture_output=True, text=True, timeout=30)
+    m = re.search(r"SUMO sumo (\d+\.\d+\.\d+)", r.stdout)
+    return m.group(1) if m else "inconnue"
+
+
+def _run(cmd, what):
+    """Lance un programme SUMO sans shell : aucun texte venu de l'extérieur n'entre dans la commande."""
+    try:
+        subprocess.run([str(c) for c in cmd], check=True, capture_output=True, text=True, timeout=C.SUMO_TIMEOUT_S)
+    except FileNotFoundError:
+        raise RuntimeError(f"{cmd[0]} introuvable : SUMO n'est pas installé dans cette image")
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"{what} a échoué (code {exc.returncode}) : {(exc.stderr or exc.stdout or '')[-600:]}")
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{what} : délai de {C.SUMO_TIMEOUT_S} s dépassé")
+
+
+def _route_edges(veh):
+    edges = []
+    for route in veh.iter("route"):
+        edges += (route.get("edges") or "").split()
+    return edges
+
+
+# ------------------------------------------------------------------------------------------------ étapes
+def _check_stage(ctx):
+    sdir = scenario_dir(ctx["street_id"]).resolve()
+    stage = Path(ctx["stage"]).resolve()
+    if stage.parent != sdir or not stage.name.startswith(".staging-") or not stage.is_dir():
+        raise RuntimeError("dossier de travail invalide ou absent : relancer depuis prepare")
+    return stage
+
+
+def prepare(street_id, run_id, force=False, edges=None):
+    """Étape 1 : contrôle du street_id, cache, verrou, réseau fermé, demande re-routée.
+
+    Retourne {"skip": "cache" | "en_cours"} si rien n'est à faire, sinon le contexte des étapes suivantes.
+    `edges` remplace les tronçons de l'index : réservé aux tests, jamais exposé par un DAG.
+    """
+    t0 = time.time()
+    street = get_street(street_id)                      # liste blanche : lève StreetError sinon
+    if is_ready(street_id) and not force:
+        return {"skip": SKIP_CACHE}
+    sdir = scenario_dir(street_id)
+    sdir.mkdir(parents=True, exist_ok=True)
+    if not _acquire_lock(sdir, run_id):
+        return {"skip": SKIP_BUSY}
+    if is_ready(street_id) and not force:               # un autre run a fini entre-temps
+        _release_lock(sdir, run_id)
+        return {"skip": SKIP_CACHE}
+
+    _set_status(street_id, run_id, "running", "prepare")
+    stage = sdir / f".staging-{_safe_run_id(run_id)}"
+    shutil.rmtree(stage, ignore_errors=True)
+    stage.mkdir()
+
+    rue, transv = compute_closure(edges if edges is not None else street["edges"])
+    closed = rue + transv
+    voies = _write_closed_net(closed, stage / "closed.net.xml")
+    _write_json(stage / "closure.json", {"rue": rue, "transversales": transv})
+
+    # Demande : seules les voitures dont l'itinéraire passait par la rue fermée sont re-routées
+    tree = ET.parse(C.ROU_REF)
+    root = tree.getroot()
+    fermes = set(closed)
+    touches = []
+    for v in root.findall("vehicle"):
+        e = _route_edges(v)
+        if e and fermes & set(e):
+            touches.append((v.get("id"), v.get("depart"), e[0], e[-1]))
+    n_ref = len(root.findall("vehicle"))
+
+    nouveaux = {}
+    if touches:
+        trips = ET.Element("routes")
+        for vid, depart, a, b in touches:
+            ET.SubElement(trips, "trip", {"id": vid, "depart": depart, "from": a, "to": b})
+        ET.ElementTree(trips).write(stage / "touches.trips.xml", encoding="utf-8")
+        _run(["duarouter", "-n", stage / "closed.net.xml", "--route-files", stage / "touches.trips.xml",
+              "-o", stage / "touches.rou.xml", "--ignore-errors", "--no-warnings", "--no-step-log"], "duarouter")
+        nouveaux = {v.get("id"): _route_edges(v) for v in ET.parse(stage / "touches.rou.xml").getroot().iter("vehicle")}
+
+    ids_touches = {t[0] for t in touches}
+    deviees = retires = 0
+    for v in list(root.findall("vehicle")):
+        if v.get("id") not in ids_touches:
+            continue
+        if nouveaux.get(v.get("id")):
+            r = v.find("route")
+            r.set("edges", " ".join(nouveaux[v.get("id")]))
+            for k in ("cost", "savings"):
+                r.attrib.pop(k, None)
+            deviees += 1
+        else:                       # départ ou arrivée sur la rue fermée : plus d'itinéraire, on le compte
+            root.remove(v)
+            retires += 1
+    tree.write(stage / "closed.rou.xml", encoding="utf-8", xml_declaration=True)
+
+    demande = {"vehicules_reference": n_ref, "voitures_sur_la_rue_fermee": len(touches),
+               "deviees": deviees, "sans_itineraire": retires,
+               "ids_concernees": sorted(ids_touches, key=lambda x: (len(x), x))}
+    _write_json(stage / "demande.json", demande)
+    return {"street_id": street_id, "run_id": run_id, "stage": str(stage), "voies_fermees": voies,
+            "n_rue": len(rue), "n_transversales": len(transv),
+            "durees_s": {"prepare": round(time.time() - t0, 2)}}
+
+
+def simulate(ctx):
+    """Étape 2 : une simulation SUMO, graine fixe, mêmes réglages que la situation actuelle de référence."""
+    t0 = time.time()
+    stage = _check_stage(ctx)
+    _set_status(ctx["street_id"], ctx["run_id"], "running", "simulate")
+    (stage / "additional.xml").write_text(
+        f'<additional>\n  <edgeData id="edges" file="{stage / "edgedata.xml"}" period="60" excludeEmpty="true"/>\n'
+        "</additional>\n", encoding="utf-8")
+    _run(["sumo", "-n", stage / "closed.net.xml", "-r", stage / "closed.rou.xml", "-b", "0", "-e", C.SIM_END_S,
+          "--seed", C.SEED, "--tripinfo-output", stage / "tripinfo.xml", "--device.emissions.probability", "1",
+          "--additional-files", stage / "additional.xml", "--fcd-output", stage / "fcd.xml",
+          "--fcd-output.geo", "true", "--no-step-log", "true", "--no-warnings", "true"], "sumo")
+    return {**ctx, "durees_s": {**ctx["durees_s"], "simulate": round(time.time() - t0, 2)}}
+
+
+def _projection():
+    """Décalage et zone UTM du réseau (ligne <location> de hassan.net.xml)."""
+    with open(C.NET_REF, encoding="utf-8", errors="ignore") as f:
+        tete = f.read(6000)
+    off = re.search(r'netOffset="([-\d.]+),([-\d.]+)"', tete)
+    zone = re.search(r"\+zone=(\d+)", tete)
+    if not (off and zone):
+        raise RuntimeError("projection du réseau introuvable (ligne <location> de hassan.net.xml)")
+    return float(off.group(1)), float(off.group(2)), int(zone.group(1))
+
+
+def _utm_inverse(E, N, zone):
+    """UTM (hémisphère nord, WGS84) -> (lon, lat). Repris de sim/senario_rue_fermee/common.py."""
+    a, f, k0 = 6378137.0, 1 / 298.257223563, 0.9996
+    n = f / (2 - f)
+    A = a / (1 + n) * (1 + n ** 2 / 4 + n ** 4 / 64)
+    b = [n / 2 - 2 * n ** 2 / 3 + 37 * n ** 3 / 96 - n ** 4 / 360, n ** 2 / 48 + n ** 3 / 15 - 437 * n ** 4 / 1440,
+         17 * n ** 3 / 480 - 37 * n ** 4 / 840, 4397 * n ** 4 / 161280]
+    d = [2 * n - 2 * n ** 2 / 3 - 2 * n ** 3, 7 * n ** 2 / 3 - 8 * n ** 3 / 5, 56 * n ** 3 / 15]
+    xi, eta = N / (k0 * A), (E - 500000) / (k0 * A)
+    xp = xi - sum(b[j] * math.sin(2 * (j + 1) * xi) * math.cosh(2 * (j + 1) * eta) for j in range(4))
+    ep = eta - sum(b[j] * math.cos(2 * (j + 1) * xi) * math.sinh(2 * (j + 1) * eta) for j in range(4))
+    chi = math.asin(math.sin(xp) / math.cosh(ep))
+    lat = chi + sum(d[j] * math.sin(2 * (j + 1) * chi) for j in range(3))
+    lon = math.radians(zone * 6 - 183) + math.atan2(math.sinh(ep), math.cos(xp))
+    return math.degrees(lon), math.degrees(lat)
+
+
+def _closed_geojson(rue, transv):
+    """Tracé exact des tronçons fermés (même format que data/rue_fermee_troncons.geojson)."""
+    ox, oy, zone = _projection()
+    wanted = set(rue) | set(transv)
+    feats = {}
+    for _, el in ET.iterparse(C.NET_REF, events=("end",)):
+        if el.tag == "edge":
+            if el.get("id") in wanted:
+                pts = [_utm_inverse(float(p.split(",")[0]) - ox, float(p.split(",")[1]) - oy, zone)
+                       for p in el.find("lane").get("shape").split()]
+                feats[el.get("id")] = {"type": "Feature",
+                                       "properties": {"edge": el.get("id"),
+                                                      "type": "transversale" if el.get("id") in transv else "rue"},
+                                       "geometry": {"type": "LineString",
+                                                    "coordinates": [[round(x, 6), round(y, 6)] for x, y in pts]}}
+            el.clear()
+    return {"type": "FeatureCollection", "features": [feats[e] for e in sorted(feats)]}
+
+
+def _fcd_export(fcd, closed, tmax):
+    """Trajectoires au format de data/trajectories_*.json, et nombre de positions sur une rue fermée."""
+    paths, types, violations = defaultdict(list), {}, 0
+    for _, el in ET.iterparse(fcd, events=("end",)):
+        if el.tag == "timestep":
+            t = float(el.get("time"))
+            if t <= tmax:
+                for v in el.findall("vehicle"):
+                    if v.get("lane", "").rsplit("_", 1)[0] in closed:
+                        violations += 1
+                    paths[v.get("id")].append([round(float(v.get("x")), 6), round(float(v.get("y")), 6), t])
+                    types[v.get("id")] = v.get("type", "car")
+            el.clear()
+    return [{"id": k, "type": types[k], "path": p} for k, p in paths.items() if len(p) > 1], violations
+
+
+def _durations(tripinfo):
+    out = {}
+    for _, el in ET.iterparse(tripinfo, events=("end",)):
+        if el.tag == "tripinfo":
+            out[el.get("id")] = float(el.get("duration"))
+            el.clear()
+    return out
+
+
+def _compute_kpi(tripinfo, edgedata):
+    """Les 4 indicateurs, avec les formules de M4 (traffic/compute_kpi.py) : une seule définition."""
+    if str(C.TRAFFIC) not in sys.path:
+        sys.path.insert(0, str(C.TRAFFIC))
+    try:
+        import compute_kpi
+    except ImportError as exc:
+        raise RuntimeError(f"compute_kpi.py introuvable dans {C.TRAFFIC} (volume ./traffic monté ?) : {exc}")
+    try:
+        trip = compute_kpi.trip_kpi(tripinfo)
+    except SystemExit as exc:           # compute_kpi.py sort avec un message s'il n'y a aucun trajet terminé
+        raise RuntimeError(str(exc))
+    return trip, compute_kpi.congestion(edgedata, C.SEUIL_CONGESTION, C.MIN_MESURES)
+
+
+def export(ctx):
+    """Étape 3 : trajectoires, indicateurs, tracé de la rue, contrôles de validité, meta.json."""
+    t0 = time.time()
+    street_id = ctx["street_id"]
+    stage = _check_stage(ctx)
+    _set_status(street_id, ctx["run_id"], "running", "export")
+    street = get_street(street_id)
+    closure = json.loads((stage / "closure.json").read_text(encoding="utf-8"))
+    demande = json.loads((stage / "demande.json").read_text(encoding="utf-8"))
+    closed = set(closure["rue"]) | set(closure["transversales"])
+
+    trajectoires, violations = _fcd_export(stage / "fcd.xml", closed, C.SIM_END_S)
+    if violations:
+        raise RuntimeError(f"scénario invalide : {violations} positions de véhicules sur les tronçons fermés")
+    _write_json(stage / "trajectories_rue_fermee.json", trajectoires, compact=True)
+
+    trip, cong = _compute_kpi(stage / "tripinfo.xml", stage / "edgedata.xml")
+    kpi = {"scenario": "rue_fermee", "street_id": street_id, "donnees": "simulees (SUMO)",
+           "tirage": "tirage 1, indicatif", "seuil_congestion": C.SEUIL_CONGESTION, "min_mesures": C.MIN_MESURES,
+           **trip, **cong}
+    _write_json(stage / "kpi_rue_fermee.json", kpi)
+    _write_json(stage / "closed_edges.geojson", _closed_geojson(closure["rue"], set(closure["transversales"])),
+                compact=True)
+
+    # Effet sur les voitures de la rue : mêmes voitures, terminées dans les deux cas, durée moyenne
+    ref, new = _durations(C.REF_TRIPINFO), _durations(stage / "tripinfo.xml")
+    communs = [v for v in demande["ids_concernees"] if v in ref and v in new]
+    moy = lambda d: round(sum(d[v] for v in communs) / len(communs), 1) if communs else None
+    impact = {"voitures_concernees": demande["voitures_sur_la_rue_fermee"], "deviees": demande["deviees"],
+              "sans_itineraire": demande["sans_itineraire"], "comparables": len(communs),
+              "duree_moyenne_actuel_s": moy(ref), "duree_moyenne_rue_fermee_s": moy(new),
+              "ecart_s": round(moy(new) - moy(ref), 1) if communs else None,
+              "ids_concernees": demande["ids_concernees"]}
+
+    ref_arrives = None
+    if C.REF_KPI.is_file():
+        ref_arrives = json.loads(C.REF_KPI.read_text(encoding="utf-8")).get("trajets_termines")
+    alertes = []
+    if ref_arrives and trip["trajets_termines"] < C.ARRIVED_MIN_RATIO * ref_arrives:
+        alertes.append(f"{trip['trajets_termines']} trajets terminés contre {ref_arrives} en situation actuelle")
+    validation = {"positions_sur_rues_fermees": violations, "trajets_termines": trip["trajets_termines"],
+                  "trajets_termines_actuel": ref_arrives, "alertes": alertes, "ok": not alertes}
+
+    durees = {**ctx["durees_s"], "export": round(time.time() - t0, 2)}
+    _write_json(stage / "meta.json", {
+        "street_id": street_id, "street_name": street.get("name"), "scenario": "rue_fermee",
+        "donnees": "simulees (SUMO)", "genere_le": _now(), "dag_run_id": ctx["run_id"],
+        "sumo_version": sumo_version(),
+        "tirage": {"graine": C.SEED, "n_tirages": 1, "fin_simulation_s": C.SIM_END_S, "statut": "tirage 1, indicatif"},
+        "fermeture": {"carrefours_fermes": C.FERMER_CARREFOURS, "troncons_rue": closure["rue"],
+                      "troncons_transversaux": closure["transversales"], "voies_fermees": ctx["voies_fermees"]},
+        "impact": impact, "validation": validation, "durees_s": durees,
+        "reference": {"trajectoires": "../../trajectories_actuel_ref.json", "kpi": "../../kpi_actuel_ref.json"}})
+    return {**ctx, "durees_s": durees}
+
+
+def publish(ctx):
+    """Étape 4 : rend les fichiers visibles. meta.json en dernier : c'est lui qui dit « prêt »."""
+    street_id, run_id = ctx["street_id"], ctx["run_id"]
+    stage = _check_stage(ctx)
+    sdir = scenario_dir(street_id)
+    _set_status(street_id, run_id, "running", "publish")
+    (sdir / "meta.json").unlink(missing_ok=True)        # recalcul forcé : le scénario n'est « prêt » qu'à la fin
+    for name in C.FILES:
+        os.replace(stage / name, sdir / name)
+    shutil.rmtree(stage, ignore_errors=True)            # fcd.xml, tripinfo.xml... : lourds, non publiés
+    _set_status(street_id, run_id, "ready", "done")
+    _release_lock(sdir, run_id)
+    return {"street_id": street_id, "state": "ready", "durees_s": ctx["durees_s"]}
+
+
+# ------------------------------------------------------------------------------- erreurs et enchaînement
+def mark_failed(street_id, run_id, error):
+    """Note l'échec, nettoie le dossier de travail, libère le verrou. Sans effet pour une rue inconnue
+    (aucun dossier n'est créé à partir d'un texte non validé). Les fichiers déjà publiés restent en place."""
+    try:
+        get_street(street_id)
+        sdir = scenario_dir(street_id)
+    except StreetError:
+        return
+    if not sdir.is_dir():
+        return
+    shutil.rmtree(sdir / f".staging-{_safe_run_id(run_id)}", ignore_errors=True)
+    f = sdir / "status.json"
+    try:
+        old = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+    except ValueError:
+        old = {}
+    if not (old.get("state") == "failed" and old.get("run_id") == run_id and old.get("error")):
+        # Airflow appelle l'échec de la tâche puis celui du run : le premier message, le plus précis, est gardé
+        _set_status(street_id, run_id, "failed", "failed", error=str(error)[:500])
+    _release_lock(sdir, run_id)
+
+
+def run_pipeline(street_id, run_id, force=False, edges=None):
+    """Les 4 étapes à la suite (DAG en lot, tests). Lève l'exception après avoir noté l'échec."""
+    t0 = time.time()
+    try:
+        ctx = prepare(street_id, run_id, force=force, edges=edges)
+        if ctx.get("skip"):
+            return {"street_id": street_id, "state": ctx["skip"], "duree_s": round(time.time() - t0, 2)}
+        res = publish(export(simulate(ctx)))
+    except Exception as exc:
+        mark_failed(street_id, run_id, f"{type(exc).__name__}: {exc}")
+        raise
+    return {**res, "duree_s": round(time.time() - t0, 2)}
+
+===== data\scenarios\avenue-moulay-youssef =====
+
+
+    Répertoire : C:\Users\pc\Documents\transformation-digitale\data\scenarios\avenue-moulay-youssef
+
+
+Mode                 LastWriteTime         Length Name                                                                                           
+----                 -------------         ------ ----                                                                                           
+-a----        01/12/2026     18:27           2036 closed_edges.geojson                                                                           
+-a----        01/12/2026     18:27          14425 kpi_rue_fermee.json                                                                            
+-a----        01/12/2026     18:27           1661 meta.json                                                                                      
+-a----        01/12/2026     18:27            284 status.json                                                                                    
+-a----        01/12/2026     18:27        1518603 trajectories_rue_fermee.json                                                                   
+
+

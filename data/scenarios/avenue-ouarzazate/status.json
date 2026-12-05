@@ -1,0 +1,10 @@
+{
+  "street_id": "avenue-ouarzazate",
+  "state": "ready",
+  "step": "done",
+  "run_id": "manual__2026-12-01T23:49:55.311699+00:00",
+  "started_at": "2026-12-01T23:49:58+00:00",
+  "updated_at": "2026-12-01T23:50:46+00:00",
+  "updated_epoch": 1796169046.5258293,
+  "error": null
+}

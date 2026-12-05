@@ -1,0 +1,10 @@
+{
+  "street_id": "rue-de-fes",
+  "state": "ready",
+  "step": "done",
+  "run_id": "manual__2026-12-01T23:54:04.884082+00:00",
+  "started_at": "2026-12-01T23:54:08+00:00",
+  "updated_at": "2026-12-01T23:54:52+00:00",
+  "updated_epoch": 1796169292.0741825,
+  "error": null
+}

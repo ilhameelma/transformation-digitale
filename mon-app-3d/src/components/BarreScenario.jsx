@@ -19,7 +19,7 @@ export default function BarreScenario({ label, hex, scenarioId, showCesium = tru
                     to={`/cesium?scenario=${scenarioId}&compare=${compare ? 1 : 0}`}
                     style={{ ...base, color: '#fff', textDecoration: 'none' }}
                 >
-                    Voir la vue réaliste (Cesium) ↗
+                    Voir la vue réaliste  ↗
                 </Link>
             )}
         </div>

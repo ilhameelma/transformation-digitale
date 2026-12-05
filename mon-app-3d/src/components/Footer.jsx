@@ -14,7 +14,7 @@ export default function Footer() {
         }}>
             {/* Ligne 1 : Le nom du projet en bleu */}
             <div style={{ marginBottom: '10px', fontWeight: 'bold', fontSize: '16px', color: '#fff' }}>
-                ♊ Rabat Jumeau <span style={{ color: '#3cd2ff' }}>| Jumeau numérique de mobilité urbaine</span>
+                Rabat Jumeau <span style={{ color: '#3cd2ff' }}>| Jumeau numérique de mobilité urbaine</span>
             </div>
 
             {/* Ligne 2 : Copyright et infos */}

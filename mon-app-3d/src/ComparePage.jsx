@@ -84,7 +84,6 @@ function KpiTable({ base, sim }) {
   );
 }
 
-// Blocs d'indicateurs propres à un scénario (même style que le tableau principal)
 export function Ligne({ label, a, b, digits = 1, unite = '', facteur = 1 }) {
   const ok = a != null && b != null;
   const va = ok ? a * facteur : null;
@@ -149,12 +148,7 @@ function MapPanel({ viewState, onViewStateChange, layers, scenario, height, miss
   );
 }
 
-/**
- * Page de comparaison commune (même design que le scénario « pic »).
- * base / sim : { scenario: {id,label,hex}, trips, kpi }
- * makeLayers(isSim, time) : couches propres au scénario (rue fermée, bus, voie...)
- */
-export default function ComparePage({ title, subtitle, base, sim, buildings, center, makeLayers, legend, extra, zoomLabel = '🔍 Zoom', impactNonFiable = false }) {
+export default function ComparePage({ base, sim, buildings, center, makeLayers, legend, extra, zoomLabel = '🔍 Zoom', impactNonFiable = false }) {
   const [viewState, setViewState] = useState({
     longitude: center ? center[0] : -6.8416, latitude: center ? center[1] : 34.0209,
     zoom: 16.3, pitch: 60, bearing: 20, maxPitch: 85,
@@ -165,11 +159,7 @@ export default function ComparePage({ title, subtitle, base, sim, buildings, cen
   const [time, setTime] = useState(0);
   const tRef = useRef(0);
 
-  const cLon = center ? center[0] : null;
-  const cLat = center ? center[1] : null;
-  useEffect(() => {
-    if (cLon !== null) setViewState((v) => ({ ...v, longitude: cLon, latitude: cLat }));
-  }, [cLon, cLat]);
+  // ❌ LE BLOC QUI RECENTRAIT LA CARTE A ÉTÉ SUPPRIMÉ ICI
 
   const dureeSim = useMemo(() => {
     let m = 0;
@@ -225,14 +215,6 @@ export default function ComparePage({ title, subtitle, base, sim, buildings, cen
   return (
     <div style={{ minHeight: '100vh', background: '#0f1115', padding: '10px 20px 30px', color: 'white', boxSizing: 'border-box' }}>
 
-      {/* Titre de la page (si fourni) */}
-      {title && (
-        <div style={{ maxWidth: 1500, margin: '0 auto 20px' }}>
-          <h1 style={{ margin: 0, fontSize: 24, color: '#fff' }}>{title}</h1>
-          {subtitle && <p style={{ margin: '5px 0 0', color: COLOR_NEUTRAL, fontSize: 14 }}>{subtitle}</p>}
-        </div>
-      )}
-
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12, maxWidth: 1500, margin: '0 auto 12px', background: 'rgba(255,255,255,0.02)', padding: '8px 16px', borderRadius: 12, border: '1px solid rgba(255,255,255,0.05)' }}>
         <ScenarioNav current={sim.scenario.id} />
         {!compare && (
@@ -286,10 +268,15 @@ export default function ComparePage({ title, subtitle, base, sim, buildings, cen
         ) : (
           panel(shown === 'sim', 520, true)
         )}
-        <div style={{ marginTop: 12 }}>
-          <KpiTable base={base} sim={sim} />
-        </div>
-        {extra && <div style={{ marginTop: 12 }}>{extra}</div>}
+
+        {/* Le tableau s'affiche UNIQUEMENT si le mode comparaison est activé */}
+        {compare && (
+          <div style={{ marginTop: 12 }}>
+            <KpiTable base={base} sim={sim} />
+          </div>
+        )}
+
+        {compare && extra && <div style={{ marginTop: 12 }}>{extra}</div>}
       </div>
     </div>
   );

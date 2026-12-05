@@ -5713,7 +5713,7 @@
     <edge source="1834128166" target="2563304774" id="0">
       <data key="d8">[1383773475, 411814342]</data>
       <data key="d9">primary</data>
-      <data key="d11">['2', '4']</data>
+      <data key="d11">['4', '2']</data>
       <data key="d13">Avenue Moulay Al Hassan شارع مولاي الحسن</data>
       <data key="d14">False</data>
       <data key="d16">True</data>
@@ -6524,7 +6524,7 @@
     <edge source="2563304774" target="1834128166" id="0">
       <data key="d8">[1383773475, 411814342]</data>
       <data key="d9">primary</data>
-      <data key="d11">['2', '4']</data>
+      <data key="d11">['4', '2']</data>
       <data key="d13">Avenue Moulay Al Hassan شارع مولاي الحسن</data>
       <data key="d14">False</data>
       <data key="d16">False</data>
@@ -7836,7 +7836,7 @@
       <data key="d8">[32512377, 1390290234]</data>
       <data key="d9">residential</data>
       <data key="d11">2</data>
-      <data key="d13">['Rue Tétouan زنقة تطوان', 'Rue de Tétouan زنقة تطوان']</data>
+      <data key="d13">['Rue de Tétouan زنقة تطوان', 'Rue Tétouan زنقة تطوان']</data>
       <data key="d14">False</data>
       <data key="d16">True</data>
       <data key="d17">117.14532584831343</data>
@@ -8104,7 +8104,7 @@
       <data key="d8">[744489634, 611284774]</data>
       <data key="d9">primary</data>
       <data key="d11">['2', '1']</data>
-      <data key="d13">['Avenue Moulay Hassan شارع مولاي الحسن', 'Avenue Annasr شارع النصر']</data>
+      <data key="d13">['Avenue Annasr شارع النصر', 'Avenue Moulay Hassan شارع مولاي الحسن']</data>
       <data key="d14">True</data>
       <data key="d16">False</data>
       <data key="d17">108.91709109221941</data>
@@ -9272,7 +9272,7 @@
       <data key="d17">77.56234849438748</data>
       <data key="d18">LINESTRING (-6.8375574 34.0191808, -6.8375287 34.0191059, -6.8373223 34.0186165, -6.8373028 34.0185173)</data>
     </edge>
-    <data key="d0">2026-11-30 11:25:17</data>
+    <data key="d0">2026-12-01 18:00:28</data>
     <data key="d1">OSMnx 2.1.2</data>
     <data key="d2">epsg:4326</data>
     <data key="d3">True</data>

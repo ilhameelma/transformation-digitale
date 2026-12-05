@@ -138,7 +138,7 @@ export default function BarreScenario({ label, hex, scenarioId, showCesium = tru
             <div style={{ ...base, color: hex }}>{label} · données simulées (SUMO)</div>
             {showCesium && (
                 <Link to={`/cesium?scenario=${scenarioId}`} style={{ ...base, color: '#fff', textDecoration: 'none' }}>
-                    Voir la vue réaliste (Cesium) ↗
+                    Voir la vue réaliste  ↗
                 </Link>
             )}
         </div>
@@ -425,7 +425,7 @@ export default function AccueilPublic() {
                 display: 'inline-block'
             }}
         >
-            Voir la vue réaliste (Cesium) ↗
+            Voir la vue réaliste ↗
         </Link>
     );
 

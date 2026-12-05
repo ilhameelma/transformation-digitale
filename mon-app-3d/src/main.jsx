@@ -5,7 +5,6 @@ import App from './App.jsx';
 import VueCesium from './VueCesium.jsx';
 import AppVoieReservee from './AppVoieReservee.jsx';
 import AppRueFermee from './AppRueFermee.jsx';
-import AppChat from './AppChat.jsx'; // Ajout de la route Chat
 import Login from './pages/Login.jsx';
 import AccueilPublic from './pages/AccueilPublic.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
@@ -17,7 +16,6 @@ import './index.css';
 const decideur = (page) => <ProtectedRoute allowedRoles={['decider']}>{page}</ProtectedRoute>;
 
 const router = createBrowserRouter([
-  // Routes AVEC la Navbar (englobées dans le Layout)
   {
     path: '/',
     element: <Layout />,
@@ -29,10 +27,8 @@ const router = createBrowserRouter([
       { path: '/cesium', element: <VueCesium /> },
       { path: '/voie-reservee', element: decideur(<AppVoieReservee />) },
       { path: '/rue-fermee', element: decideur(<AppRueFermee />) },
-      { path: '/chat', element: <AppChat /> }, // Route ajoutée
     ],
   },
-  // Routes SANS la Navbar (plein écran)
   { path: '/login', element: <Login /> },
 ]);
 

@@ -1,0 +1,77 @@
+{
+  "street_id": "avenue-ouarzazate",
+  "street_name": "Avenue Ouarzazate شارع ورزازات",
+  "scenario": "rue_fermee",
+  "donnees": "simulees (SUMO)",
+  "genere_le": "2026-12-01T23:50:39+00:00",
+  "dag_run_id": "manual__2026-12-01T23:49:55.311699+00:00",
+  "sumo_version": "1.28.0",
+  "tirage": {
+    "graine": 1,
+    "n_tirages": 1,
+    "fin_simulation_s": 900,
+    "statut": "tirage 1, indicatif"
+  },
+  "fermeture": {
+    "carrefours_fermes": true,
+    "troncons_rue": [
+      "-590150503#0",
+      "-590150503#1",
+      "475135485#0",
+      "475135485#4",
+      "590150503#0",
+      "590150503#1"
+    ],
+    "troncons_transversaux": [
+      "342583780#0",
+      "35133842#0",
+      "475135484#4",
+      "609618988#0"
+    ],
+    "voies_fermees": 16
+  },
+  "impact": {
+    "voitures_concernees": 17,
+    "deviees": 5,
+    "sans_itineraire": 12,
+    "comparables": 5,
+    "duree_moyenne_actuel_s": 177.6,
+    "duree_moyenne_rue_fermee_s": 199.2,
+    "ecart_s": 21.6,
+    "ids_concernees": [
+      "8",
+      "14",
+      "19",
+      "45",
+      "56",
+      "63",
+      "93",
+      "103",
+      "145",
+      "175",
+      "191",
+      "209",
+      "228",
+      "238",
+      "245",
+      "255",
+      "271"
+    ]
+  },
+  "validation": {
+    "positions_sur_rues_fermees": 0,
+    "trajets_termines": 281,
+    "trajets_termines_actuel": 295,
+    "alertes": [],
+    "ok": true
+  },
+  "durees_s": {
+    "prepare": 4.03,
+    "simulate": 9.79,
+    "export": 11.1
+  },
+  "reference": {
+    "trajectoires": "../../trajectories_actuel_ref.json",
+    "kpi": "../../kpi_actuel_ref.json"
+  }
+}

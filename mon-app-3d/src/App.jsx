@@ -6,12 +6,15 @@ import Map from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AuthContext } from './context/AuthContext';
+import { ScenarioContext } from './context/ScenarioContext';
 import BarreScenario from './components/BarreScenario';
+import { CirclePlay } from 'lucide-react';
 
 const INITIAL_VIEW_STATE = { longitude: -6.8416, latitude: 34.0209, zoom: 15.3, pitch: 60, bearing: 20, maxPitch: 85 };
 const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 const LOOP_SECONDS = 300;
 const LARGEUR_MAX = 1500;
+const API = 'http://localhost:8000';
 
 const SCENARIOS = [
   { id: 'actuel', label: 'Situation actuelle', color: [60, 210, 255], hex: '#3cd2ff', shortLabel: 'Actuel' },
@@ -34,9 +37,10 @@ const COLOR_BAD = '#ff4b4b';
 const COLOR_GOOD = '#4bd37b';
 const COLOR_NEUTRAL = '#8a9bb0';
 
-async function loadScenario(id) {
+async function loadScenarioData(id) {
   const getJson = (url, fallback) =>
     fetch(url).then((r) => (r.ok ? r.json() : fallback)).catch(() => fallback);
+
   const [kpi, raw] = await Promise.all([
     getJson(`/data/kpi_${id}.json`, null),
     getJson(`/data/trajectories_${id}.json`, [])
@@ -109,7 +113,7 @@ function compareKpi(def, a, b) {
   return { va, vb, diff, pct, color };
 }
 
-function MapPanel({ viewState, onViewStateChange, buildings, scenario, data, labels, time, height, kpiOverlay, droneButton, showCesium, compare }) {
+function MapPanel({ viewState, onViewStateChange, buildings, scenario, data, labels, time, height, kpiOverlay, droneButton, showCesium, compare, loadingMessage }) {
   const layers = [];
 
   if (buildings) {
@@ -167,7 +171,16 @@ function MapPanel({ viewState, onViewStateChange, buildings, scenario, data, lab
       {kpiOverlay}
       {droneButton}
 
-      {data && data.missing && (
+      {loadingMessage && (
+        <div style={{
+          position: 'absolute', inset: 0, zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: 'rgba(0,0,0,0.8)', color: '#ffb347', textAlign: 'center', padding: 30, fontSize: 16, fontWeight: 'bold'
+        }}>
+          {loadingMessage}
+        </div>
+      )}
+
+      {data && data.missing && !loadingMessage && (
         <div style={{
           position: 'absolute', inset: 0, zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: 'rgba(0,0,0,0.7)', color: '#fff', textAlign: 'center', padding: 30, fontSize: 14
@@ -214,7 +227,14 @@ function KpiOverlay({ kpi, scenario }) {
 function DroneButton({ onClick, isDroneMode }) {
   return (
     <button onClick={onClick} disabled={isDroneMode} style={{ position: 'absolute', bottom: 20, right: 20, zIndex: 1000, background: isDroneMode ? COLOR_BAD : '#3cd2ff', color: isDroneMode ? 'white' : '#000', border: 'none', padding: '12px 20px', borderRadius: 30, fontWeight: 'bold', cursor: isDroneMode ? 'not-allowed' : 'pointer', fontSize: 14, boxShadow: '0 4px 15px rgba(60, 210, 255, 0.4)' }}>
-      {isDroneMode ? '⏹ Vol en cours...' : '🎬 Lancer le vol'}
+      {isDroneMode ? (
+        <>⏹ Vol en cours...</>
+      ) : (
+        <>
+          <CirclePlay size={20} strokeWidth={2} />
+
+        </>
+      )}
     </button>
   );
 }
@@ -243,8 +263,8 @@ function KpiTable({ base, sim, simScenario }) {
               <td style={td}>{fmt(c.va, d.digits)}{d.unit}</td>
               <td style={{ ...td, fontWeight: 'bold' }}>{fmt(c.vb, d.digits)}{d.unit}</td>
               <td style={{ ...td, color: c.color, fontWeight: 'bold' }}>
-                {c.diff > 0 ? '+' : ''}{fmt(c.diff, d.digits)}{d.diffUnit || d.unit}
-                {c.pct != null && !d.diffUnit ? ` (${c.pct > 0 ? '+' : ''}${fmt(c.pct, 0)} %)` : ''}
+                {c.diff > 0 ? '+' : ''}{fmt(c.diff, d.digits)}{c.diffUnit || d.unit}
+                {c.pct != null && !c.diffUnit ? ` (${c.pct > 0 ? '+' : ''}${fmt(c.pct, 0)} %)` : ''}
               </td>
             </tr>
           ))}
@@ -257,20 +277,13 @@ function KpiTable({ base, sim, simScenario }) {
 export default function App() {
   const { user } = useContext(AuthContext);
   const isDecider = user?.role === 'decider';
+  const { scenarioActif } = useContext(ScenarioContext);
 
   const [params, setParams] = useSearchParams();
   const [selected, setSelected] = useState(
     ['actuel', 'pic'].includes(params.get('scenario')) ? params.get('scenario') : 'actuel'
   );
   const [compare, setCompare] = useState(params.get('compare') === '1');
-
-  // Synchroniser l'état compare avec l'URL
-  useEffect(() => {
-    const currentCompare = params.get('compare') === '1';
-    if (compare !== currentCompare) {
-      setCompare(currentCompare);
-    }
-  }, [params]);
 
   const [viewState, setViewState] = useState(INITIAL_VIEW_STATE);
   const [time, setTime] = useState(0);
@@ -281,9 +294,19 @@ export default function App() {
 
   const effectiveSelected = isDecider ? selected : 'actuel';
   const effectiveCompare = isDecider ? compare : false;
-
   const simId = effectiveSelected !== 'actuel' ? effectiveSelected : 'pic';
   const neededIds = effectiveCompare ? ['actuel', simId] : [effectiveSelected];
+
+  useEffect(() => {
+    if (scenarioActif && scenarioActif !== selected) {
+      setSelected(scenarioActif);
+    }
+  }, [scenarioActif]);
+
+  useEffect(() => {
+    const currentCompare = params.get('compare') === '1';
+    if (compare !== currentCompare) setCompare(currentCompare);
+  }, [params]);
 
   useEffect(() => {
     const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -294,15 +317,15 @@ export default function App() {
 
   useEffect(() => {
     neededIds.forEach((id) => {
-      if (scenarioData[id]) return;
-      loadScenario(id).then((d) => setScenarioData((prev) => ({ ...prev, [id]: d })));
+      if (scenarioData[id] || id === 'rue_fermee') return;
+      loadScenarioData(id).then((d) => setScenarioData((prev) => ({ ...prev, [id]: d })));
     });
   }, [effectiveSelected, effectiveCompare]);
 
   const labels = useMemo(() => {
     const out = {};
     Object.entries(scenarioData).forEach(([id, d]) => {
-      out[id] = buildLabels(d.kpi, common.networkEdges, 3);
+      out[id] = d.kpi ? buildLabels(d.kpi, common.networkEdges, 3) : [];
     });
     return out;
   }, [scenarioData, common.networkEdges]);
@@ -339,7 +362,6 @@ export default function App() {
   if (!ready) return <div style={{ color: 'white', padding: 50, background: '#0f1115', height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>Chargement des données...</div>;
 
   const mapHeight = effectiveCompare ? 'calc(100vh - 330px)' : 'calc(100vh - 215px)';
-
   const selectedScenario = scenarioById(effectiveSelected);
   const simScenario = scenarioById(simId);
   const baseKpi = scenarioData['actuel']?.kpi;
@@ -353,13 +375,9 @@ export default function App() {
 
   const handleCompareChange = (newCompare) => {
     setCompare(newCompare);
-    // Mettre à jour l'URL
     const newParams = new URLSearchParams(params);
-    if (newCompare) {
-      newParams.set('compare', '1');
-    } else {
-      newParams.delete('compare');
-    }
+    if (newCompare) newParams.set('compare', '1');
+    else newParams.delete('compare');
     setParams(newParams);
   };
 
@@ -374,12 +392,13 @@ export default function App() {
           {isDecider ? (
             SCENARIOS.map((s) => {
               const pageDediee = { rue_fermee: '/rue-fermee', voie_reservee: '/voie-reservee' }[s.id];
-              return pageDediee ? (
-                <Link key={s.id} to={pageDediee} style={{ ...chip(false, s.hex), textDecoration: 'none' }}>
+              const isActive = selected === s.id;
+              return pageDediee && s.id !== 'rue_fermee' ? (
+                <Link key={s.id} to={pageDediee} style={{ ...chip(isActive, s.hex), textDecoration: 'none' }}>
                   {s.label} ↗
                 </Link>
               ) : (
-                <button key={s.id} onClick={() => setSelected(s.id)} style={chip(selected === s.id, s.hex)}>
+                <button key={s.id} onClick={() => setSelected(s.id)} style={chip(isActive, s.hex)}>
                   {s.label}
                 </button>
               );

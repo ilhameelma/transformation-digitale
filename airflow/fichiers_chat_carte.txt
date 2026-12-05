@@ -1,0 +1,18 @@
+﻿
+===== mon-app-3d\src\AppRueFermee.jsx =====
+INTROUVABLE
+===== mon-app-3d\src\AppChat.jsx =====
+INTROUVABLE
+===== mon-app-3d\src\components\Layout.jsx =====
+INTROUVABLE
+===== mon-app-3d\src\components\BarreScenario.jsx =====
+INTROUVABLE
+===== mon-app-3d\nginx.conf =====
+INTROUVABLE
+===== chat-api\app.py =====
+INTROUVABLE
+===== chat-api\outils_scenario.py =====
+INTROUVABLE
+===== airflow\include\jumeau\scenario.py =====
+INTROUVABLE
+===== data\scenarios\avenue-moulay-youssef =====

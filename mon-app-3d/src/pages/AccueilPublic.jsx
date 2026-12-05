@@ -7,7 +7,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Link } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import FondCarte from '../components/FondCarte';
-
+import { CirclePlay } from 'lucide-react';
 const INITIAL_VIEW_STATE = { longitude: -6.8416, latitude: 34.0209, zoom: 15.3, pitch: 60, bearing: 20, maxPitch: 85 };
 const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 const LOOP_SECONDS = 300;
@@ -115,7 +115,14 @@ function KpiOverlay({ kpi, scenario }) {
 function DroneButton({ onClick, isDroneMode }) {
     return (
         <button onClick={onClick} disabled={isDroneMode} style={{ position: 'absolute', bottom: 20, right: 20, zIndex: 1000, background: isDroneMode ? COLOR_BAD : '#3cd2ff', color: isDroneMode ? 'white' : '#000', border: 'none', padding: '12px 20px', borderRadius: 30, fontWeight: 'bold', cursor: isDroneMode ? 'not-allowed' : 'pointer', fontSize: 14, boxShadow: '0 4px 15px rgba(60, 210, 255, 0.4)' }}>
-            {isDroneMode ? '⏹ Vol en cours...' : '🎬 Lancer le vol'}
+            {isDroneMode ? (
+                <>⏹ Vol en cours...</>
+            ) : (
+                <>
+                    <CirclePlay size={20} strokeWidth={2} />
+
+                </>
+            )}
         </button>
     );
 }
@@ -183,7 +190,7 @@ export default function AccueilPublic() {
                 display: 'inline-block'
             }}
         >
-            Voir la vue réaliste (Cesium) ↗
+            Voir la vue réaliste  ↗
         </Link>
     );
 

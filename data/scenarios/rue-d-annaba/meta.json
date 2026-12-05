@@ -3,8 +3,8 @@
   "street_name": "Rue d'Annaba زنقة عنابة",
   "scenario": "rue_fermee",
   "donnees": "simulees (SUMO)",
-  "genere_le": "2026-11-27T14:13:31+00:00",
-  "dag_run_id": "manual__2026-11-27T14:12:42+00:00",
+  "genere_le": "2026-12-01T22:30:53+00:00",
+  "dag_run_id": "manual__2026-12-01T22:28:41+00:00",
   "sumo_version": "1.28.0",
   "tirage": {
     "graine": 1,
@@ -136,9 +136,9 @@
     "ok": true
   },
   "durees_s": {
-    "prepare": 2.02,
-    "simulate": 8.22,
-    "export": 4.01
+    "prepare": 3.9,
+    "simulate": 11.67,
+    "export": 4.77
   },
   "reference": {
     "trajectoires": "../../trajectories_actuel_ref.json",

@@ -3,8 +3,8 @@
   "street_name": "Avenue Moulay Al Hassan شارع مولاي الحسن",
   "scenario": "rue_fermee",
   "donnees": "simulees (SUMO)",
-  "genere_le": "2026-11-27T14:13:27+00:00",
-  "dag_run_id": "manual__2026-11-27T14:12:42+00:00",
+  "genere_le": "2026-12-01T22:30:28+00:00",
+  "dag_run_id": "manual__2026-12-01T22:28:41+00:00",
   "sumo_version": "1.28.0",
   "tirage": {
     "graine": 1,
@@ -165,9 +165,9 @@
     "ok": true
   },
   "durees_s": {
-    "prepare": 3.3,
-    "simulate": 7.69,
-    "export": 2.52
+    "prepare": 4.19,
+    "simulate": 16.22,
+    "export": 5.01
   },
   "reference": {
     "trajectoires": "../../trajectories_actuel_ref.json",

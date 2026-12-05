@@ -1,0 +1,10 @@
+{
+  "street_id": "avenue-patrice-lumumba",
+  "state": "ready",
+  "step": "done",
+  "run_id": "manual__2026-12-02T17:37:36.879762+00:00",
+  "started_at": "2026-12-02T17:37:43+00:00",
+  "updated_at": "2026-12-02T17:38:24+00:00",
+  "updated_epoch": 1796233104.853512,
+  "error": null
+}
