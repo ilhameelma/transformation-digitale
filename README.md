@@ -1,21 +1,4 @@
-Ton `README` actuel est **très complet et très bien rédigé**. Il ressemble plus à un cahier des charges ou à un rapport de projet universitaire qu'à un README GitHub classique. 
 
-Pour un projet professionnel (et pour attirer l'œil des recruteurs sur GitHub), il faut le rendre **plus visuel, plus court et orienté "produit"**. 
-
-Voici ce qu'il faut améliorer :
-1. **Ajouter des badges** (React, Python, Docker, etc.) pour faire pro.
-2. **Ajouter une capture d'écran** ou un GIF de ton app (c'est le plus important).
-3. **Mettre le "Quick Start" tout en haut** pour qu'on puisse lancer le projet en 2 minutes.
-4. **Utiliser un diagramme** pour l'architecture (le texte brut est moins parlant).
-5. **Déplacer les détails académiques** (planning, tests d'acceptation, gestion des risques) dans un dossier `docs/` séparé.
-
-Voici une **version améliorée et professionnelle** de ton README (le contenu technique reste le même, mais la forme est optimisée) :
-
----
-
-### 📝 Le README optimisé (à copier-coller)
-
-```markdown
 # 🌍 Jumeau Numérique 3D de Mobilité Urbaine : Rabat
 
 [![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)]()
@@ -160,13 +143,3 @@ Les données OpenStreetMap sont sous licence ODbL (© contributeurs OpenStreetMa
 Le code de ce projet est sous licence MIT.
 ```
 
----
-
-### 💡 Ce que tu dois faire maintenant :
-
-1. **Fais un dossier `docs/`** dans ton projet.
-2. **Crée un fichier `docs/RAPPORT_COMPLET.md`** et mets-y toute la partie "académique" de ton ancien README (Planning, Tests d'acceptation, Risques et plans B, Sources de données, etc.).
-3. **Ajoute une capture d'écran** de ton app à la place de `lien_vers_ton_image.png`.
-4. **Copie-colle** le nouveau README à la racine de ton projet.
-
-Ce nouveau README donnera immédiatement envie à un recruteur de cliquer sur ton lien et de tester ton projet ! 🚀
